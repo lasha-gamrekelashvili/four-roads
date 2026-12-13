@@ -175,7 +175,7 @@ export class View {
       const yard = Math.max(Math.abs(t.x), Math.abs(t.z)) < RING;
       const lush = Math.sin(t.x * 0.4) * Math.cos(t.z * 0.33 + 2) + rand();
       const n = Math.floor(rand() * (yard ? 1.4 : 2) + (lush > 0.95 ? 2 : 0));
-      for (let i = 0; i < n; i++) tufts.push({ site, m: small(site, 0.7 + rand() * 0.6), color: [0x7f9c4a, 0x6c8840, 0x8dab55][Math.floor(rand() * 3)] });
+      for (let i = 0; i < n; i++) tufts.push({ site, m: small(site, 0.7 + rand() * 0.6), color: [0x8a8f5c, 0x757b4d, 0x999a67][Math.floor(rand() * 3)] });
       if (!yard && lush > 1.25) {
         const color = [0xf4f1e6, 0xb9b4ea, 0xf2c6d8][Math.floor(rand() * 3)];
         for (let i = 0; i < 5; i++) blooms.push({ site, m: small(site, 0.8 + rand() * 0.5), color });

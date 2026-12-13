@@ -61,11 +61,11 @@ function blotches(stamp: (r: number, fn: (c: CanvasRenderingContext2D) => void) 
   }
 }
 
-const grass = () => painted(1024, '#6f8a45', (stamp, rand) => {
-  blotches(stamp, rand, 150, 50, 170, 0.5, ['#7f9a4c', '#617c3f', '#86a052', '#5c7640']);
+const grass = () => painted(1024, '#7b8256', (stamp, rand) => {
+  blotches(stamp, rand, 150, 50, 170, 0.5, ['#898d60', '#6d744b', '#93956a', '#676d48']);
   // Little fans of blades, all growing roughly the same way, like brush strokes.
   for (let i = 0; i < 1500; i++) {
-    const tall = 9 + rand() * 15, blades = 2 + Math.floor(rand() * 4), color = pickOne(rand, ['#8fab58', '#9ab562', '#587238', '#648043', '#536c36']);
+    const tall = 9 + rand() * 15, blades = 2 + Math.floor(rand() * 4), color = pickOne(rand, ['#979b68', '#a5a474', '#656a46', '#6f754d', '#5e6341']);
     const lean = Array.from({ length: blades }, (_, b) => (b - (blades - 1) / 2) * 5 + (rand() - 0.5) * 5);
     stamp(30, c => {
       c.globalAlpha = 0.5;

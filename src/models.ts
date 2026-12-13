@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { asset } from './assets.ts';
 import { FITTINGS, TOWERS } from './config.ts';
 import type { EnemyId, FittingId, TowerId } from './config.ts';
-import { TILE, WALL_H } from './map.ts';
+import { TILE, WALL_H, mulberry32 } from './map.ts';
 
 const mats = new Map<string, THREE.MeshLambertMaterial>();
 export function mat(color: number, glow = 0): THREE.MeshLambertMaterial {
@@ -222,7 +222,7 @@ export function cornerModel(): THREE.Group {
   return g;
 }
 
-export const PLANKS = 5;
+export const PLANKS = 6;
 
 export interface GateLook {
   level: number;
@@ -237,12 +237,14 @@ export interface GateLook {
 export function gateModel(look: GateLook): THREE.Group {
   const g = new THREE.Group();
   const stone = look.level > 1;
-  const post = stone ? mat(0x949ca8) : mat(0x7a5c42);
+  const post = stone ? mat(0xa9adb3) : mat(0x8a4f22);
   for (const x of [-TILE, TILE]) {
     const file = fromFile('gatehouse');
     if (file) {
-      file.position.x = x;
-      g.add(file);
+      // The tower stands in a piece of wall, so the wall runs right up to the doors.
+      const wall = stone ? stoneWallModel() : palisadeModel();
+      wall.position.x = file.position.x = x;
+      g.add(wall, file);
       continue;
     }
     if (stone) g.add(part(box(2.9, 4, 2.9), post, x, 2), part(box(3.1, 0.5, 3.1), mat(0x6d7480), x, 0.25));
@@ -254,7 +256,7 @@ export function gateModel(look: GateLook): THREE.Group {
     }
     g.add(part(new THREE.ConeGeometry(2.1, 1.5, 4).rotateY(Math.PI / 4), mat(0x2f6f86), x, stone ? 4.75 : 4.25));
   }
-  const rubble = mat(0x6b5039);
+  const rubble = boardMat('#8a5226', '#ab7038', '#5a3413');
   if (look.broken) {
     for (const [x, z, a] of [[-1, 0.5, 0.4], [0.7, -0.4, 1.3], [0.1, 1.2, 2.2], [1.2, 0.9, 0.1]]) {
       const plank = part(box(0.6, 0.14, 1.7), rubble, x, 0.12, z);
@@ -264,37 +266,108 @@ export function gateModel(look: GateLook): THREE.Group {
     return g;
   }
 
-  g.add(part(box(3.2, 0.6, 1.4), post, 0, 3.3));
-  const iron = mat(look.level === 3 ? 0x3c434f : 0x565d69);
+  // A bridge over the road, made of two small pieces of wall, so the walkway runs on above the doors.
+  const deck = 3.75;
+  if (asset('gatehouse')) {
+    for (const x of [-1.03, 1.03]) {
+      const bridge = stone ? stoneWallModel() : palisadeModel();
+      bridge.scale.set(0.72, 0.5, 0.55);
+      bridge.position.set(x, deck - WALL_H * 0.5, 0);
+      g.add(bridge);
+    }
+  } else g.add(part(box(4, 0.6, 1.4), post, 0, deck - 0.3));
+
+  const iron = mat(look.level === 3 ? 0x3c434f : 0x4d535e);
+  const frame = boardMat('#7d4820', '#9c6231', '#54300f');
+  g.add(part(merged([-1.5, 1.5].map(x => box(0.3, 2.9, 0.8).translate(x, 1.45, 0))), frame));
   if (look.dropped) {
     const bars: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 6; i++) bars.push(box(0.16, 3, 0.16).translate((i - 2.5) * 0.54, 1.5, 0));
-    for (const y of [0.8, 1.8, 2.7]) bars.push(box(3.1, 0.16, 0.2).translate(0, y, 0));
+    for (let i = 0; i < 6; i++) bars.push(box(0.15, 2.9, 0.15).translate((i - 2.5) * 0.48, 1.45, 0));
+    for (const y of [0.5, 1.3, 2.1]) bars.push(box(2.8, 0.15, 0.2).translate(0, y, 0));
     g.add(part(merged(bars), iron));
-  } else {
-    const wood = look.level === 3 ? mat(0x5d6470) : mat(0x94704e);
-    for (let i = 0; i < look.planks; i++) {
-      // Planks fall off from the middle outwards.
-      const slot = [0, 4, 1, 3, 2][i];
-      g.add(part(box(0.58, 2.9, 0.3), wood, (slot - 2) * 0.62, 1.45));
-    }
-    if (look.level > 1) for (const y of [0.7, 2.2]) g.add(part(box(3.1, 0.28, 0.42), iron, 0, y));
-    if (look.level > 2) for (const x of [-0.95, 0, 0.95]) g.add(part(new THREE.ConeGeometry(0.2, 0.6, 4).rotateX(Math.PI / 2), iron, x, 1.45, 0.4));
+  } else if (look.planks > 0) {
+    g.add(...doors(look.level, look.planks, iron));
   }
 
   if (look.fitting) {
     const color = FITTINGS[look.fitting].color;
     if (look.fitting === 'oil') {
-      g.add(part(cyl(0.65, 0.45, 0.7, 8), mat(0x2b2f37), 0, 3.95, 0.3), part(cyl(0.55, 0.55, 0.08, 8), mat(color, 0.9), 0, 4.32, 0.3));
+      g.add(part(cyl(0.65, 0.45, 0.7, 8), mat(0x2b2f37), 0, deck + 0.35), part(cyl(0.55, 0.55, 0.08, 8), mat(color, 0.9), 0, deck + 0.72));
     } else if (look.fitting === 'ward') {
       for (const x of [-TILE, TILE]) g.add(part(new THREE.OctahedronGeometry(0.6), mat(color, 0.6), x, 2.5, 1.6));
     } else if (!look.dropped) {
       const teeth: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 6; i++) teeth.push(new THREE.ConeGeometry(0.15, 0.6, 4).rotateX(Math.PI).translate((i - 2.5) * 0.54, 2.8, 0.75));
-      g.add(part(merged([...teeth, box(3.1, 0.5, 0.2).translate(0, 3.3, 0.8)]), iron));
+      for (let i = 0; i < 6; i++) teeth.push(new THREE.ConeGeometry(0.15, 0.6, 4).rotateX(Math.PI).translate((i - 2.5) * 0.48, 2.5, 0.85));
+      g.add(part(merged([...teeth, box(2.8, 0.3, 0.2).translate(0, 2.9, 0.85)]), iron));
     }
   }
   return g;
+}
+
+/** Double doors of upright boards with iron bands. Boards fall off from the middle outwards. */
+function doors(level: number, planks: number, iron: THREE.Material): THREE.Mesh[] {
+  const boards: THREE.BufferGeometry[] = [];
+  const metal: THREE.BufferGeometry[] = [];
+  const bands = level === 1 ? [0.45, 1.65] : [0.4, 1.1, 1.8];
+  const thick = level === 1 ? 0.2 : 0.26;
+  for (const slot of [0, 5, 1, 4, 2, 3].slice(0, planks)) {
+    const x = (slot - 2.5) * 0.45;
+    const board = box(0.43, 2.8, 0.26 + (slot % 2) * 0.06);
+    // Every other board is mirrored, so they do not all have the same grain.
+    if (slot % 2) {
+      const uv = board.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
+    }
+    boards.push(board.translate(x, 1.4, 0));
+    for (const y of bands) {
+      metal.push(box(0.44, thick, 0.4).translate(x, y, 0));
+      for (const z of [-0.2, 0.2]) metal.push(new THREE.OctahedronGeometry(0.09).translate(x, y, z));
+    }
+    // A ring to pull on each door.
+    if (slot === 2 || slot === 3) for (const z of [-0.24, 0.24]) metal.push(new THREE.TorusGeometry(0.13, 0.035, 5, 10).translate(x, level === 1 ? 1.1 : 1.45, z));
+    if (level > 2 && slot !== 2 && slot !== 3) metal.push(new THREE.ConeGeometry(0.15, 0.55, 4).rotateX(Math.PI / 2).translate(x, 1.45, 0.4));
+  }
+  const wood = level === 3 ? boardMat('#929cab', '#bcc5d1', '#59616e') : boardMat('#a9652c', '#c98442', '#70401a');
+  return [part(merged(boards), wood), part(merged(metal), iron)];
+}
+
+const painted = new Map<string, THREE.MeshLambertMaterial>();
+/** A board with painted grain and worn edges, to sit next to the textured models. */
+function boardMat(base: string, light: string, dark: string): THREE.MeshLambertMaterial {
+  const old = painted.get(base);
+  if (old) return old;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = base;
+  c.fillRect(0, 0, 64, 256);
+  const rand = mulberry32(31);
+  for (let i = 0; i < 30; i++) {
+    const x = rand() * 64, sway = (rand() - 0.5) * 12;
+    c.globalAlpha = 0.15 + rand() * 0.25;
+    c.strokeStyle = rand() < 0.5 ? light : dark;
+    c.lineWidth = 1 + rand() * 4;
+    c.beginPath();
+    c.moveTo(x, -5);
+    c.bezierCurveTo(x + sway, 80, x - sway, 170, x + sway / 2, 261);
+    c.stroke();
+  }
+  const edge = (x: number, w: number, color: string, alpha: number) => {
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.fillRect(x, 0, w, 256);
+  };
+  edge(0, 5, dark, 0.8);
+  edge(59, 5, dark, 0.8);
+  edge(5, 5, light, 0.6);
+  edge(54, 5, light, 0.35);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const m = new THREE.MeshLambertMaterial({ map });
+  painted.set(base, m);
+  return m;
 }
 
 export function keepModel(): THREE.Group {

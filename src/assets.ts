@@ -18,7 +18,12 @@ interface Turn {
   quarters?: number;
 }
 /** Scaled evenly until it just fits in this much room, in world units. A tile is 3 wide. */
-interface Inside extends Turn { wide: number; tall: number }
+interface Inside extends Turn {
+  wide: number;
+  tall: number;
+  /** Makes a model that came out too thin this many times wider. */
+  fatter?: number;
+}
 /** Stretched to exactly this footprint, with its walkway at exactly this height, so pieces join up. */
 interface Exact extends Turn { x: number; z: number; deck: number }
 type Fit = Inside | Exact;
@@ -31,7 +36,7 @@ const FITS: Record<string, Fit> = {
   'wall-wood': { x: TILE + 0.04, z: 2.6, deck: WALL_H },
   'wall-stone': { x: TILE + 0.04, z: 2.7, deck: WALL_H },
   'corner': { x: 4.4, z: 4.4, deck: WALL_H },
-  'gatehouse': { wide: 3, tall: 6 },
+  'gatehouse': { wide: 2.4, tall: 6.2, fatter: 1.3 },
 };
 
 export interface Asset {
@@ -110,7 +115,11 @@ function prepare(scene: THREE.Object3D, fit: Fit): Asset {
   const down = new THREE.Raycaster(new THREE.Vector3(0, size.y + 1, 0), new THREE.Vector3(0, -1, 0));
   const deck = down.intersectObject(outer)[0]?.point.y ?? size.y;
   if ('deck' in fit) model.scale.set(fit.x / size.x, fit.deck / deck, fit.z / size.z);
-  else model.scale.setScalar(Math.min(fit.wide / Math.max(size.x, size.z), fit.tall / size.y));
+  else {
+    const f = fit.fatter ?? 1;
+    const k = Math.min(fit.wide / (Math.max(size.x, size.z) * f), fit.tall / size.y);
+    model.scale.set(k * f, k, k * f);
+  }
   return { model: outer, height: size.y * model.scale.y, deck: deck * model.scale.y };
 }
 
