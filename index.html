@@ -5,8 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Four Roads</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%233fb3c8' d='M4 21V4h4v3h3V4h2v3h3V4h4v17z'/></svg>" />
+    <style>
+      html { background: #232b2a; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; color: #e9e4d6; font: 600 18px system-ui, sans-serif; }
+    </style>
   </head>
   <body>
+    <p id="loading" role="status">Loading Four Roads…</p>
     <canvas id="world"></canvas>
     <canvas id="overlay"></canvas>
     <div id="edges"></div>

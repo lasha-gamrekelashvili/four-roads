@@ -12,6 +12,7 @@ await loadAssets();
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const view = new View(canvas, document.getElementById('overlay') as HTMLCanvasElement);
+document.getElementById('loading')?.remove();
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 let sim = new Sim(newSeed());
