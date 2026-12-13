@@ -199,7 +199,8 @@
 #ledger {flex:1;min-height:0}
 #ledger .ledger:has(.crew) {display:grid;grid-template-columns:auto 1fr;gap:5px 10px}
 #ledger .ledger:has(.crew) .figure {grid-row:span 2}
-#ledger .ledger:has(.crew) .crew {grid-column:2;margin:0 0 3px;display:grid;grid-template-columns:38px 38px minmax(78px,auto) 40px}
+#ledger .ledger:has(.crew) .crew {grid-column:2;margin:0 0 3px;display:grid;grid-template-columns:minmax(78px,1fr) 40px}
+#ledger .ledger .crew:has([data-do=plus]) {grid-template-columns:38px 38px minmax(78px,1fr) 40px}
 #ledger .ledger .crew button[data-do] {margin:0;padding-inline:3px}
 #saves .figure {--size:46px}
 #saves strong {flex:1;overflow-wrap:anywhere;text-align:left}
