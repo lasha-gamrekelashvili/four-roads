@@ -1,26 +1,57 @@
+import {campaign,survey,seedNumber} from './world.ts';
+import {Council} from './council.ts';
+import {restoreGame} from './voyage.ts';
+import art from './assets/island.webp';
+import logo from './assets/island-logo.webp';
+import { loadTerrain } from './landscape.ts';
+import { loadPaint } from './materials.ts';
+import { Sound } from './sound.ts';
 import './style.css';
+import './kingdom.css';
 import { loadAssets } from './assets.ts';
 import { Sim } from './sim.ts';
 import { Ui } from './ui.ts';
 import { View, samePick } from './view.ts';
 
 const STEP = 1 / 60;
-const EDGE = 22;
-const PAN_SPEED = 42;
+const EDGE = 32;
+const PAN_SPEED = 33;
 
-await loadAssets();
+const meter = document.querySelector<HTMLElement>('#loading .channel')!;
+const message = document.getElementById('load-status')!;
+function progress(value:number, status?:string) {
+  meter.style.setProperty('--loaded', value + '%');
+  meter.setAttribute('aria-valuenow', String(value));
+  if(status) message.textContent = status;
+}
+function picture(url:string) {
+  const img = new Image();
+  img.src = url;
+  return img.decode();
+}
+// Yield before the two synchronous 3D setup steps so the browser can paint progress.
+const paintFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+progress(10);
+let ready = 0;
+await Promise.all([loadAssets(), loadPaint(), loadTerrain(), picture(art), picture(logo)]
+  .map(task => task.then(() => progress(10 + 11 * ++ready))));
+progress(65, 'Building the island...');
+await paintFrame();
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const view = new View(canvas, document.getElementById('overlay') as HTMLCanvasElement);
-document.getElementById('loading')?.remove();
+progress(88, 'Opening the gates...');
+await paintFrame();
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
-let sim = new Sim(newSeed());
+let sim = new Sim(campaign?seedNumber:newSeed());
+restoreGame(sim);
 let started = false;
 let ended = false;
 
+const sound = new Sound(document.getElementById('sound') as HTMLButtonElement);
 const ui = new Ui(view, {
-  begin: () => { started = true; },
+  begin: () => { started = true; view.intro = false; sound.begin(); last = performance.now(); requestAnimationFrame(frame); },
   restart: () => {
     sim = new Sim(newSeed());
     view.reset();
@@ -34,41 +65,72 @@ const ui = new Ui(view, {
   },
 });
 ui.attach(sim);
+const council=campaign?new Council(sim,view,ui):null;
+if(campaign){
+  started=true;view.intro=false;
+  addEventListener('pointerdown',()=>sound.begin(),{once:true});
+}
 
 // ---------------------------------------------------------------- input
 
 const keys = new Set<string>();
 const mouse = { x: 0, y: 0, inside: false, overUi: false, onMap: false };
-let drag: { x: number; y: number } | null = null;
+let drag: { x: number; y: number; rotate: boolean } | null = null;
 let press: { x: number; y: number } | null = null;
 
 addEventListener('resize', () => view.resize());
-addEventListener('blur', () => { keys.clear(); drag = null; });
+function cancelPointer() { drag = null; press = null; }
+addEventListener('blur', () => { keys.clear(); cancelPointer(); });
+canvas.addEventListener('pointercancel', cancelPointer);
+canvas.addEventListener('lostpointercapture', cancelPointer);
 document.addEventListener('mouseleave', () => { mouse.inside = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('pointermove', e => {
+  if (!e.isPrimary) return;
   mouse.x = e.clientX;
   mouse.y = e.clientY;
-  mouse.inside = true;
+  mouse.inside = e.pointerType !== 'touch';
   mouse.overUi = !!(e.target as HTMLElement).closest?.('.ui');
+  // A tap still selects a tile. Only commit to an orbit once the pointer
+  // leaves the click tolerance, even when the gesture ends where it started.
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 8) {
+    drag = { ...press, rotate: true };
+    press = null;
+  }
   if (drag) {
-    const u = view.unitsPerPixel;
-    view.pan((drag.x - e.clientX) * u, ((drag.y - e.clientY) * u) / Math.sin((55 * Math.PI) / 180));
-    drag = { x: e.clientX, y: e.clientY };
+    const dx = drag.x - e.clientX;
+    if (drag.rotate) {
+      view.turn(dx * Math.PI / Math.max(360, innerWidth * .48));
+    } else {
+      const u = view.unitsPerPixel;
+      view.pan(dx * u, (drag.y - e.clientY) * u);
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
   }
   mouse.onMap = e.target === canvas;
+  if(survey&&mouse.onMap&&!drag&&!press)council?.point(e.clientX,e.clientY);
 });
 
+addEventListener('pointerdown', e => { if(e.target !== canvas) view.skipOpening(); }, true);
 canvas.addEventListener('pointerdown', e => {
+  if (!e.isPrimary) return;
+  const skipped = view.skipOpening();
+  const rotate = e.button === 1 || (e.button === 0 && e.shiftKey);
   canvas.setPointerCapture(e.pointerId);
-  if (e.button === 0) press = { x: e.clientX, y: e.clientY };
-  else drag = { x: e.clientX, y: e.clientY };
+  // A click can dismiss the opening without selecting a tile. A drag still turns.
+  if (e.button === 0 && !rotate && !skipped) press = { x: e.clientX, y: e.clientY };
+  else {
+    e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, rotate: rotate || e.button === 0 };
+  }
 });
 addEventListener('pointerup', e => {
+  if (!e.isPrimary) return;
   if (press && e.button === 0 && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) {
     const p = view.pick(e.clientX, e.clientY);
-    ui.select(samePick(p, ui.hl.selected) ? null : p);
+    if(!council?.click(p,e.clientX,e.clientY))ui.select(samePick(p, ui.hl.selected) ? null : p);
   }
   press = null;
   drag = null;
@@ -79,15 +141,19 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // A clicked button keeps focus, and Space would press it again instead of moving the view.
-addEventListener('click', e => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur(); });
+addEventListener('click', e => { if (e.detail > 0 && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur(); });
 
 addEventListener('keydown', e => {
+  if(document.querySelector('dialog[open]'))return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  if(k===' ' && (e.target as HTMLElement).closest('button'))return;
   keys.add(k);
   if (!started || ended || e.repeat) return;
+  view.skipOpening();
   if (k === ' ') { e.preventDefault(); view.home(); }
-  else if (k === 'escape') ui.select(null);
+  else if (k === 'q' || k === 'e') view.stepTurn(k === 'q' ? -1 : 1);
+  else if (k === 'escape'){council?.cancel();ui.select(null);}
   else if (k === 'p') ui.togglePause();
   else if (k === 'f') document.getElementById('full')!.click();
   else if (k === 'u') ui.upgradeSelected();
@@ -102,14 +168,13 @@ function panFromInput(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) dx++;
   if (keys.has('w') || keys.has('arrowup')) dz--;
   if (keys.has('s') || keys.has('arrowdown')) dz++;
-  if (mouse.inside && !mouse.overUi && !drag && started && !ended) {
-    if (mouse.x < EDGE) dx--;
-    if (mouse.x > innerWidth - EDGE) dx++;
-    if (mouse.y < EDGE) dz--;
-    if (mouse.y > innerHeight - EDGE) dz++;
+  if (!survey && mouse.inside && !mouse.overUi && !press && !drag && started && !ended) {
+    const ramp = (distance: number) => Math.max(0, 1 - distance / EDGE) ** 2;
+    dx += ramp(innerWidth - mouse.x) - ramp(mouse.x);
+    dz += ramp(innerHeight - mouse.y) - ramp(mouse.y);
   }
   if (dx || dz) {
-    const n = Math.hypot(dx, dz);
+    const n = Math.max(1, Math.hypot(dx, dz));
     const s = (PAN_SPEED * dt * view.goal.dist) / 42 / n;
     view.pan(dx * s, dz * s);
   }
@@ -123,9 +188,10 @@ let bank = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  panFromInput(dt);
+  if (started && !ended) panFromInput(dt);
+  view.moveCamera(dt);
   // Checked every frame, because the map can move under a still mouse.
-  ui.hl.hover = mouse.inside && mouse.onMap && !drag ? view.pick(mouse.x, mouse.y) : null;
+  ui.hl.hover = !survey && mouse.inside && mouse.onMap && !drag ? view.pick(mouse.x, mouse.y) : null;
   canvas.style.cursor = drag ? 'grabbing' : ui.hl.hover ? 'pointer' : 'default';
 
   const running = started && !ended && !ui.paused;
@@ -135,17 +201,22 @@ function frame(now: number): void {
     sim.step(STEP);
     bank -= STEP;
   }
+  council?.preview(ui.hl.hover);
   view.render(sim, dt, simDt, ui.hl);
-  ui.update();
+  if (started) ui.update();
+  council?.update(now);
+  sound.update(sim);
   sim.events.length = 0;
   if (!ended && (sim.phase === 'won' || sim.phase === 'lost')) {
     ended = true;
     ui.select(null);
     ui.showEnd();
   }
-  requestAnimationFrame(frame);
+  if (started) requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+// Render one warm-up frame behind the painting, then wait for Begin run.
+frame(last);
+progress(100);
 
 // Lets you poke at a running game from the browser console while developing.
 if (import.meta.env.DEV) {

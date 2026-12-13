@@ -1,3 +1,4 @@
+import {campaign} from './world.ts';
 // Every number you would want to tweak while play-testing lives in this file.
 
 export type TowerId = 'arrow' | 'cannon' | 'frost' | 'tesla' | 'mine' | 'beacon' | 'archers' | 'spikes' | 'masons';
@@ -6,7 +7,7 @@ export type EnemyId = 'grunt' | 'runner' | 'swarm' | 'brute' | 'boss';
 export const START_GOLD = 230;
 export const KEEP_HP = 20;
 export const SELL_REFUND = 0.7;
-export const LAST_WAVE = 10;
+export const LAST_WAVE = campaign ? 100 : 10;
 
 /** How many of the four roads are open on wave 1, 2, 3... */
 export const OPEN_LANES = [1, 1, 2, 2, 2, 3, 3, 4, 4, 4];

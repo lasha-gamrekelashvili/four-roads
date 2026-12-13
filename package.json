@@ -7,9 +7,15 @@
     "dev": "vite",
     "build": "tsc && vite build --base=./",
     "check": "tsc",
+    "check:kingdom": "node scripts/kingdom-check.ts",
+    "balance:kingdom": "node scripts/kingdom-balance.ts",
     "balance": "node scripts/balance.ts"
   },
   "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/alegreya-sc": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

@@ -1,3 +1,5 @@
+import {Realm, invasion} from './realm.ts';
+import {campaign, founded, difficulty, expedition} from './world.ts';
 // The whole game without any graphics. The view reads this state and draws it, and
 // scripts/balance.ts plays it without a screen to check difficulty.
 
@@ -120,6 +122,7 @@ export type SimEvent =
   | { t: 'wave'; wave: number };
 
 export class Sim {
+  realm=founded?new Realm():null;
   phase: Phase = 'build';
   wave = 1;
   gold = START_GOLD;
@@ -146,13 +149,38 @@ export class Sim {
   private waveTime = 0;
   private spawnAt = 0;
   private nextId = 1;
-  private rand: () => number;
+  private rand: ReturnType<typeof mulberry32>;
   private pose: Pose = { x: 0, z: 0, heading: 0 };
 
   constructor(seed: number) {
     this.rand = mulberry32(seed);
     this.laneOrder = this.shuffle([0, 1, 2, 3]);
     this.plan = this.planWave(1);
+    if(this.realm){
+      this.gold=expedition==='merchants'?370:250;
+      if(expedition==='royal'){this.hp+=8;this.maxHp+=8}
+      for (const gate of this.gates)gate.broken=true;
+    }
+  }
+
+  // Save between waves so no transient enemy or projectile references can leak into a checkpoint.
+  checkpoint(){
+    return {phase:this.phase,wave:this.wave,gold:this.gold,hp:this.hp,maxHp:this.maxHp,kills:this.kills,
+      mods:this.mods,taken:[...this.taken],unlocked:[...this.unlocked],free:[...this.free],
+      draft:this.draft.map(c=>c.id),laneOrder:this.laneOrder,towers:this.towers,gates:this.gates,
+      nextId:this.nextId,state:this.rand.state,realm:this.realm,plan:{...this.plan,
+       perLane:[...this.plan.perLane].map(([i,m])=>[i,[...m]] as const)}};
+  }
+  restore(data:ReturnType<Sim['checkpoint']>){
+    const {phase,wave,gold,hp,maxHp,kills,mods,taken,unlocked,free,draft,laneOrder,towers,gates,nextId,state,realm,plan}=data;
+    if(!realm||!this.realm||!['build','draft'].includes(phase)||wave<1||wave>LAST_WAVE)throw Error('Incompatible save');
+    Object.assign(this,{phase,wave,gold,hp,maxHp,kills,mods,laneOrder,towers,gates,nextId});
+    Object.assign(this.realm,realm);
+    this.realm.refreshWalls();
+    this.taken=new Map(taken);this.unlocked=new Set(unlocked);this.free=new Map(free);
+    this.draft=draft.map(id=>CARD_BY_ID.get(id)!);
+    this.plan={...plan,perLane:new Map(plan.perLane.map(([i,m])=>[i,new Map(m)]))};
+    this.rand.state=state;
   }
 
   // ---------------------------------------------------------------- player actions
@@ -160,6 +188,10 @@ export class Sim {
   buildCost(type: TowerId): number {
     if ((this.free.get(type) ?? 0) > 0) return 0;
     let c = TOWERS[type].cost * this.mods.costMul;
+    if(this.realm && type!=='mine'){
+      const built=this.towers.filter(t=>t.type===type).length;
+      c*=1+.075*Math.max(0,built-6);
+    }
     if (type === 'mine') c *= 1 + MINE_COST_GROWTH * this.towers.filter(t => t.type === 'mine').length;
     return Math.round(c);
   }
@@ -183,6 +215,7 @@ export class Sim {
 
   /** Whether this kind of building can stand on this site at all. */
   fits(type: TowerId, spot: number): boolean {
+    if(this.realm?.reserved(spot)&&this.realm.at(spot)?.kind!==4)return false;
     const { place } = TOWERS[type];
     const { kind } = SITES[spot];
     return place === 'any' || (place === 'ground' && kind === 'ground') || (place === 'wall' && kind === 'wall');
@@ -216,7 +249,8 @@ export class Sim {
   }
 
   gateMax(g: Gate): number {
-    return Math.round(GATE_HP[g.level - 1] * this.mods.gateHp * (g.dropped ? PORTCULLIS_HP : 1));
+    const support=this.realm?1+.07*this.realm.buildings.filter(b=>b.kind===4&&SITES[b.site].side===g.lane).length+.3*(this.realm.tier-1):1;
+    return Math.round(GATE_HP[g.level - 1] * support * this.mods.gateHp * (g.dropped ? PORTCULLIS_HP : 1));
   }
 
   gateHp(g: Gate): number {
@@ -234,7 +268,7 @@ export class Sim {
 
   upgradeGate(g: Gate): boolean {
     const cost = this.gateUpgradeCost(g);
-    if (cost === null || this.gatesLocked || this.gold < cost) return false;
+    if (cost === null || this.realm&&!this.realm.gates[g.lane] || this.gatesLocked || this.gold < cost) return false;
     this.gold -= cost;
     g.level++;
     return true;
@@ -246,7 +280,7 @@ export class Sim {
 
   fitGate(g: Gate, f: FittingId): boolean {
     const cost = this.fittingCost(f);
-    if (g.fitting === f || this.gatesLocked || this.gold < cost) return false;
+    if (g.fitting === f || this.realm&&!this.realm.gates[g.lane] || this.gatesLocked || this.gold < cost) return false;
     this.gold -= cost;
     g.fitting = f;
     g.oil = 1;
@@ -254,6 +288,7 @@ export class Sim {
   }
 
   repairCost(g: Gate): number {
+    if(this.realm&&!this.realm.gates[g.lane])return 0;
     return Math.ceil((this.gateMax(g) - this.gateHp(g)) * REPAIR_COST * this.mods.costMul);
   }
 
@@ -322,6 +357,10 @@ export class Sim {
       if (dist <= 9) alone = false;
       if (o.type === 'beacon' && dist <= this.range('beacon', o.level, o.spot)) aura = Math.max(aura, BEACON_BONUS[o.level - 1]);
     }
+    if(this.realm){
+      dmg+=.42*(this.realm.tier-1);
+      if(this.realm.buildings.some(b=>b.kind===5&&Math.hypot(SITES[b.site].x-x,SITES[b.site].z-z)<=10))rate+=.22;
+    }
     if (aura > 0) { dmg += aura; rate += m.beaconRate; }
     if (alone) dmg += m.loneWolf;
     if (level === MAX_LEVEL) rate += m.mastery;
@@ -351,6 +390,7 @@ export class Sim {
     this.waveTime += dt;
     const s = this.plan.spawns;
     while (this.spawnAt < s.length && s[this.spawnAt].t <= this.waveTime) this.spawn(s[this.spawnAt++]);
+    if(this.realm)this.triggerRunes();
     this.moveEnemies(dt);
     if (this.hp <= 0) { this.hp = 0; this.phase = 'lost'; return; }
     this.runGates(dt);
@@ -362,9 +402,29 @@ export class Sim {
     if (this.spawnAt >= this.plan.spawns.length && this.enemies.length === 0) this.endWave();
   }
 
+  private triggerRunes(){
+    const r=this.realm!;
+    for(let i=r.buildings.length-1;i>=0;i--){
+      const b=r.buildings[i];
+      if(b.kind!==6)continue;
+      const {x,z}=SITES[b.site];
+      const target=this.enemies.find(e=>!e.dead && e.freeze<=0 && Math.hypot(e.x-x,e.z-z)<4.7);
+      if(!target)continue;
+      for(const e of this.enemies)if(Math.hypot(e.x-target.x,e.z-target.z)<6)
+        e.freeze=Math.max(e.freeze,e.type==='boss'?1:4);
+      this.events.push({t:'boom',kind:'ice',x:target.x,z:target.z,r:6});
+      r.buildings.splice(i,1);r.revision++;
+    }
+  }
+
   private spawn(s: Spawn): void {
     const def = ENEMIES[s.type];
-    const hp = Math.round(def.hp * hpScale(this.wave));
+    const w=this.wave;
+    const scale = !campaign? hpScale(w):difficulty*(w<=10?hpScale(w)*.82:5.4+1.9*(w-10)+.115*(w-10)**2);
+    // Elite waves need to keep pace with upgraded clusters and trading bonuses.
+    const pressure = campaign ? Math.max(0,w-12)/88 : 0;
+    const elite = s.type==='boss' ? 1+pressure*(difficulty>1?4.75:2.65) : 1+pressure*(w%5===0?1.18:.63);
+    const hp = Math.round(def.hp * scale * elite);
     const spread = s.type === 'boss' ? 0 : 0.9;
     const e: Enemy = {
       id: this.nextId++, type: s.type, lane: s.lane, d: 0, x: 0, z: 0, heading: 0,
@@ -397,13 +457,19 @@ export class Sim {
       if (e.freeze > 0) { e.freeze -= dt; pace = 0; }
       if (e.chill > 0) { e.chill -= dt; pace *= 1 - (e.type === 'boss' ? CHILL_SLOW / 2 : CHILL_SLOW); }
 
+      if(this.realm && e.type==='boss'){
+        if(this.wave===20)pace=Math.max(.85,pace);
+        if(this.wave===40)e.hp=Math.min(e.maxHp,e.hp+dt*.004*e.maxHp);
+        if(this.wave===50)pace*=1.5;
+        if(this.wave===60&&this.waveTime%6<1.4)pace*=2.2;
+      }
       const gate = this.gates[e.lane];
       const stop = gate.d - 1 - def.size * 0.4 - e.halt;
       e.bash = !gate.broken && e.d < gate.d && e.d + def.speed * pace * dt >= stop;
       if (e.bash) {
         e.d = Math.max(e.d, stop);
         this.place(e);
-        this.hitGate(gate, def.bash * pace * dt);
+        this.hitGate(gate, def.bash * pace * dt * (this.realm ? (1+this.wave*.05)*(this.wave===90?2:1):1));
         continue;
       }
       e.d += def.speed * pace * dt;
@@ -485,6 +551,11 @@ export class Sim {
     if (TOWERS[t.type].rate === 0) return;
     t.cd -= dt;
     if (t.cd > 0) return;
+    // Idle towers need no aura or attack calculations until a target comes within range.
+    if(this.realm && t.type!=='spikes'){
+      const r=this.range(t.type,t.level,t.spot);
+      if(!this.enemies.some(e=>!e.dead && (e.x-t.x)**2+(e.z-t.z)**2<=r*r)){t.cd=0;return}
+    }
     const s = this.stats(t.type, t.level, t.spot);
     if (t.type === 'spikes') {
       const foes = this.attackers(SITES[t.spot].side);
@@ -623,7 +694,7 @@ export class Sim {
 
     e.dead = true;
     this.kills++;
-    const gold = Math.round(ENEMIES[e.type].gold * this.mods.bounty);
+    const gold = Math.round(ENEMIES[e.type].gold * this.mods.bounty * (campaign && this.wave>10?.48:1));
     this.gold += gold;
     this.events.push({ t: 'kill', x: e.x, z: e.z, gold, type: e.type });
     if (this.mods.shatter > 0 && e.chill > 0) {
@@ -640,7 +711,8 @@ export class Sim {
   private endWave(): void {
     this.shots = [];
     this.bomblets = [];
-    this.gold += waveClearGold(this.wave);
+    this.gold += waveClearGold(campaign?Math.min(10,this.wave):this.wave);
+    this.realm?.harvest(this);
     if (this.mods.interest > 0) this.gold += Math.min(60, Math.floor(this.gold * this.mods.interest));
     for (const t of this.towers) {
       if (t.type !== 'mine') continue;
@@ -652,7 +724,7 @@ export class Sim {
       g.shake = 0;
       // The portcullis goes back up. If it was needed, the gate behind it is still broken.
       if (g.dropped) { g.dropped = false; g.broken = true; }
-      if (this.mods.nightShift > 0) {
+      if (this.mods.nightShift > 0 && (!this.realm||this.realm.gates[g.lane])) {
         const max = this.gateMax(g);
         g.damage = Math.max(0, max - this.gateHp(g) - max * this.mods.nightShift);
         g.broken = false;
@@ -662,16 +734,16 @@ export class Sim {
     this.draft = this.rollDraft();
     this.wave++;
     this.plan = this.planWave(this.wave);
-    this.phase = 'draft';
+    this.phase = this.draft.length?'draft':'build';
   }
 
   private planWave(wave: number): WavePlan {
-    const open = this.laneOrder.slice(0, OPEN_LANES[wave - 1]);
-    const before = wave === 1 ? 0 : OPEN_LANES[wave - 2];
+    const open = this.laneOrder.slice(0, OPEN_LANES[wave - 1]??4);
+    const before = wave === 1 ? 0 : OPEN_LANES[wave - 2]??4;
     const perLane = new Map<number, Map<EnemyId, number>>(open.map(l => [l, new Map()]));
     const spawns: Spawn[] = [];
     let offset = Math.floor(this.rand() * open.length);
-    for (const [type, count, gap, delay] of WAVES[wave - 1]) {
+    for (const [type, count, gap, delay] of (campaign && wave>=10?invasion(wave):WAVES[wave - 1])) {
       for (let i = 0; i < count; i++) {
         const lane = open[(i + offset) % open.length];
         // Each road gets its own steady stream, so more roads means thinner streams.
@@ -686,7 +758,7 @@ export class Sim {
   }
 
   private rollDraft(): Card[] {
-    const open = CARDS.filter(c =>
+    const open = CARDS.filter(c => (campaign || !c.id.startsWith('realm-')) &&
       (this.taken.get(c.id) ?? 0) < c.max && (c.unlock || !c.tower || this.unlocked.has(c.tower)));
     const built = new Set(this.towers.map(t => t.type));
     const picks: Card[] = [];

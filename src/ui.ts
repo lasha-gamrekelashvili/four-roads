@@ -1,16 +1,25 @@
+import {champions,traits} from './realm.ts';
+import {campaign,survey} from './world.ts';
+import {titleButtons,saveGame,menu} from './voyage.ts';
+import wordmark from './assets/island-logo.webp';
+import {applyIslandTheme, palette} from './island-theme.ts';
+import { winter } from './season.ts';
 // Everything on top of the 3D view: gold, timer, minimap, build menu, draft, messages.
 
 import {
-  BEACON_BONUS, ENEMIES, FITTINGS, FITTING_ORDER, GATE_HP, GATE_NAMES, LAST_WAVE, MASON_HEAL, MAX_LEVEL, MINE_GOLD, TOWERS, TOWER_ORDER,
+  BEACON_BONUS, ENEMIES, FITTINGS, FITTING_ORDER, GATE_NAMES, LAST_WAVE, MASON_HEAL, MAX_LEVEL, MINE_GOLD, TOWERS, TOWER_ORDER,
 } from './config.ts';
 import type { EnemyId, FittingId, TowerId } from './config.ts';
 import { CARD_BY_ID } from './cards.ts';
 import type { Card } from './cards.ts';
-import { GATES, LANES, MAP_H, MAP_W, RING, SITES, TILE } from './map.ts';
+import { centerX,centerZ, LANES, MAP_W, MAP_H, springX, streamBridgeX, RING, SITES, TILE } from './map.ts';
 import type { Gate, Sim, Tower } from './sim.ts';
 import type { Highlight, Pick, View } from './view.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+function label(el: Node, value: string) {
+  if (el.textContent !== value) el.textContent = value;
+}
 const OPEN_KEY = 'showIncoming';
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
@@ -29,7 +38,7 @@ const GLYPHS: Record<GlyphId, string> = {
   gate: '<path d="M4 20V10a8 7 0 0 1 16 0v10M4 20h16M9 20V5M15 20V5M4 13h16"/>',
 };
 const glyph = (id: GlyphId) =>
-  `<svg class="glyph" viewBox="0 0 24 24" style="color:${id === 'keep' || id === 'gate' ? '#ece6d6' : hex(TOWERS[id].color)}" aria-hidden="true">${GLYPHS[id]}</svg>`;
+  `<svg class="glyph" viewBox="0 0 24 24" style="color:${id === 'keep' || id === 'gate' ? palette.stone : hex(TOWERS[id].color)}" aria-hidden="true">${GLYPHS[id]}</svg>`;
 const cardGlyph = (c: Card): GlyphId => c.tower ?? (c.wall ? 'gate' : 'keep');
 
 /** One number shown in the menus. `up` marks a value that beats the building's normal one. */
@@ -58,10 +67,11 @@ export class Ui {
   private act: UiActions;
 
   constructor(view: View, act: UiActions) {
+    applyIslandTheme();
     this.view = view;
     this.act = act;
 
-    $('start').onclick = () => this.sim.startWave();
+    $('start').onclick = () => {saveGame(this.sim);this.sim.startWave()};
     $('wavetoggle').onclick = () => this.showIncoming($('wavetoggle').getAttribute('aria-expanded') !== 'true');
     this.showIncoming(localStorage.getItem(OPEN_KEY) === '1');
     $('pause').onclick = () => this.togglePause();
@@ -100,21 +110,28 @@ export class Ui {
       const bar = document.createElement('button');
       bar.innerHTML = `<span>${lane.name[0]}</span><i><em></em></i>`;
       bar.onclick = () => {
-        this.view.lookAt(GATES[i][0], GATES[i][1]);
+        if(this.sim.realm&&!this.sim.realm.gates[i]){document.getElementById('city-open')?.click();document.getElementById('tab-1')?.click();return}
+        this.view.lookAt(this.sim.gates[i].x, this.sim.gates[i].z);
         this.select({ kind: 'gate', i });
       };
       $('gates').append(bar);
       this.gateBars.push(bar);
     });
 
+    $('turn-left').onclick = () => view.stepTurn(-1);
+    $('turn-right').onclick = () => view.stepTurn(1);
+    $('compass').onclick = () => view.resetDirection();
     const mini = $<HTMLCanvasElement>('mini');
     const jump = (e: PointerEvent) => {
       const r = mini.getBoundingClientRect();
-      this.view.lookAt(((e.clientX - r.left) / r.width - 0.5) * MAP_W, ((e.clientY - r.top) / r.height - 0.5) * MAP_H);
+      const x = (e.clientX - r.left - mini.clientLeft) / mini.clientWidth;
+      const z = (e.clientY - r.top - mini.clientTop) / mini.clientHeight;
+      this.view.lookAt((x - 0.5) * MAP_W, (z - 0.5) * MAP_H);
     };
     mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); jump(e); };
     mini.onpointermove = e => { if (e.buttons & 1) jump(e); };
-    this.showIntro();
+    if(!campaign)this.showIntro();
+    mini.width=MAP_W*4;mini.height=MAP_H*4;
   }
 
   attach(sim: Sim): void {
@@ -204,6 +221,7 @@ export class Ui {
   // ---------------------------------------------------------------- per frame
 
   update(): void {
+    if(survey)return;
     const g = this.sim;
     for (const e of g.events) {
       if (e.t === 'wave' && g.plan.opening.length && g.wave > 1) this.toast(`Enemies on the ${this.laneNames(g.plan.opening)} road`);
@@ -213,11 +231,12 @@ export class Ui {
       }
       if (e.t === 'leak') { const s = $('stats'); s.classList.remove('hurt'); void s.offsetWidth; s.classList.add('hurt'); }
     }
-    $('hp').textContent = `${g.hp} / ${g.maxHp}`;
+    label($('hp'), `${g.hp} / ${g.maxHp}`);
     $('hpbar').style.width = `${(g.hp / g.maxHp) * 100}%`;
-    $('gold').textContent = String(g.gold);
-    $('pause').textContent = this.paused ? 'Resume' : 'Pause';
-    $('speed').textContent = `Speed ${this.speed}x`;
+    label($('gold'), String(g.gold));
+    $('pause').classList.toggle('playing', !this.paused);
+    label($('pause'), this.paused ? 'Resume' : 'Pause');
+    label($('speed'), `Speed ${this.speed}x`);
     this.updateGates();
     this.updateWave();
     this.updatePop();
@@ -231,17 +250,23 @@ export class Ui {
     const g = this.sim;
     g.gates.forEach((gate, i) => {
       const b = this.gateBars[i];
+      if(g.realm&&!g.realm.gates[i]){b.title='Build the '+LANES[i].name+' gate';b.setAttribute('aria-label',b.title);b.querySelector("em")!.style.width="0%";return;}
+      b.title="";
       const full = g.gateHp(gate) / g.gateMax(gate);
       const fighting = g.enemies.some(e => e.bash && e.lane === i);
-      b.className = gate.broken ? 'broken' : full <= 0.25 ? 'low' : full <= 0.5 ? 'mid' : '';
-      b.classList.toggle('fight', fighting);
+      const state = gate.broken ? 'broken' : full <= 0.25 ? 'low' : full <= 0.5 ? 'mid' : '';
+      const classes = fighting ? (state + ' fight').trim() : state;
+      if (b.className !== classes) b.className = classes;
       (b.querySelector('em') as HTMLElement).style.width = `${full * 100}%`;
       b.setAttribute('aria-label', `${LANES[i].name} gate, ${gate.broken ? 'broken' : `${Math.round(full * 100)}% health`}. Go there.`);
     });
     const r = $<HTMLButtonElement>('repair');
     const cost = g.repairAllCost;
     r.hidden = cost === 0 || g.gatesLocked;
-    r.innerHTML = `Repair gates for ${cost} <kbd>R</kbd>`;
+    if (!r.hidden && r.dataset.cost !== String(cost)) {
+      r.dataset.cost = String(cost);
+      r.innerHTML = `Repair gates for ${cost} <kbd>R</kbd>`;
+    }
   }
 
   private laneNames(lanes: number[]): string {
@@ -259,14 +284,14 @@ export class Ui {
   private updateWave(): void {
     const g = this.sim;
     $('wave').hidden = g.phase === 'draft';
-    $('wavenum').textContent = `Wave ${g.wave}/${LAST_WAVE}`;
+    label($('wavenum'), `Wave ${g.wave}/${LAST_WAVE}`);
     const start = $<HTMLButtonElement>('start');
     start.hidden = g.phase !== 'build';
     if (g.phase === 'build') {
-      $('status').textContent = g.plan.opening.length && g.wave > 1 ? `New road: ${this.laneNames(g.plan.opening)}` : 'Time to build';
-      start.textContent = 'Start wave';
+      label($('status'), g.realm&&g.wave%10===0?'Boss wave':g.plan.opening.length && g.wave > 1 ? `New road: ${this.laneNames(g.plan.opening)}` : 'Time to build');
+      label(start, 'Start wave');
     } else {
-      $('status').textContent = `${g.enemiesLeft} ${g.enemiesLeft === 1 ? 'enemy' : 'enemies'} left`;
+      label($('status'), `${g.enemiesLeft} ${g.enemiesLeft === 1 ? 'enemy' : 'enemies'} left`);
     }
     const key = `${g.plan.wave}`;
     if (key === this.waveKey) return;
@@ -325,7 +350,9 @@ export class Ui {
     const right = p.x + 46 + r.width < innerWidth - 12;
     const left = right ? p.x + 46 : p.x - 46 - r.width;
     pop.style.left = `${Math.max(12, Math.min(innerWidth - r.width - 12, left))}px`;
-    pop.style.top = `${Math.max(12, Math.min(innerHeight - r.height - 12, p.y - r.height / 2))}px`;
+    const beside = right || left >= 12;
+    const top = beside ? p.y - r.height / 2 : p.y < innerHeight / 2 ? p.y + 48 : p.y - 48 - r.height;
+    pop.style.top = `${Math.max(12, Math.min(innerHeight - r.height - 12, top))}px`;
   }
 
   private gateHtml(gate: Gate): string {
@@ -335,7 +362,7 @@ export class Ui {
     const max = g.gateMax(gate);
     const off = (cost: number) => (g.gatesLocked || g.gold < cost ? 'disabled' : '');
     const state = gate.broken ? 'Broken' : gate.dropped ? 'Portcullis' : `${Math.ceil(g.gateHp(gate))} of ${max}`;
-    const next = up === null ? '' : String(Math.round(GATE_HP[gate.level] * g.mods.gateHp));
+    const next = up === null ? '' : String(g.gateMax({...gate,level:gate.level+1}));
     const rows = FITTING_ORDER.map((f, i) => {
       const cost = g.fittingCost(f);
       const on = gate.fitting === f;
@@ -376,9 +403,10 @@ export class Ui {
     const title = kind === 'wall' ? `Build beside the ${LANES[SITES[site].side].name.toLowerCase()} gate` : kind === 'corner' ? 'Build on the corner' : 'Build here';
     const rows = this.buildable(site).map((id, i) => {
       const cost = g.buildCost(id);
+      const repeat = g.realm && cost && id!=='mine' ? Math.max(0,g.towers.filter(t=>t.type===id).length-6) : 0;
       const facts = this.facts(id, 1, site).map(f => `<span>${f.label} <b class="${f.up ? 'up' : ''}">${f.value}</b></span>`).join('');
       return `<button class="row build" data-act="build" data-id="${id}" ${g.gold < cost ? 'disabled' : ''}>
-        ${glyph(id)}<span class="what"><b>${TOWERS[id].name}</b><small>${TOWERS[id].blurb}</small></span>
+        ${glyph(id)}<span class="what"><b>${TOWERS[id].name}</b><small>${TOWERS[id].blurb}${repeat?' · +'+(7.5*repeat)+'% for repeats':''}</small></span>
         <span class="cost">${cost === 0 ? 'Free' : cost}</span><kbd>${i + 1}</kbd><span class="facts">${facts}</span></button>`;
     }).join('');
     const left = TOWER_ORDER.length - g.unlocked.size;
@@ -410,6 +438,8 @@ export class Ui {
     $('draft').hidden = key === '';
     if (key === '') return;
     this.select(null);
+    const boss=g.realm?champions[g.wave/10-1]:null;
+    $('cleared').textContent = boss ? 'Next up · '+boss+' · '+traits[g.wave/10-1] : `Wave ${g.wave - 1} cleared`;
     $('draftnext').innerHTML = this.incoming(g);
     $('cards').innerHTML = g.draft.map((c, i) => {
       const have = g.taken.get(c.id) ?? 0;
@@ -419,6 +449,7 @@ export class Ui {
         <b>${c.name}</b><p>${c.text}</p>
         <span class="foot"><small>${have > 0 ? `You have ${have} of ${c.max}` : c.max > 1 ? `Can be taken ${c.max} times` : ''}</small><kbd>${i + 1}</kbd></span></button>`;
     }).join('');
+    $('cards').querySelector('button')?.focus({ preventScroll: true });
   }
 
   private updatePerks(): void {
@@ -445,7 +476,7 @@ export class Ui {
   private updateEdges(): void {
     const g = this.sim;
     const w = innerWidth, h = innerHeight;
-    const panels = ['hud', 'controls', 'mini'].map(id => $(id).getBoundingClientRect());
+    const panels = ['hud', 'controls', 'map-panel',...(g.realm?['purse','field']:[])].map(id => $(id).getBoundingClientRect());
     LANES.forEach((lane, i) => {
       const b = this.edges[i];
       const n = g.enemies.filter(e => e.lane === i && !e.dead).length;
@@ -471,11 +502,13 @@ export class Ui {
       }
       b.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       (b.firstChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-      b.lastChild!.textContent = n > 0 ? `${lane.name} ${n}` : lane.name;
+      label(b.lastChild!, n > 0 ? `${lane.name} ${n}` : lane.name);
       b.classList.toggle('danger', n > 0 && p0.left < RING + 12);
       b.classList.toggle('quiet', n === 0);
     });
   }
+
+  private lastHeading?: number;
 
   private drawMini(): void {
     const cv = $<HTMLCanvasElement>('mini');
@@ -483,31 +516,44 @@ export class Ui {
     const W = cv.width, H = cv.height, k = W / MAP_W;
     const px = (x: number) => (x + MAP_W / 2) * k, py = (z: number) => (z + MAP_H / 2) * k;
     const g = this.sim;
-    c.fillStyle = '#4b5540';
+    c.fillStyle = winter ? '#bed4e9' : '#bbd78b';
     c.fillRect(0, 0, W, H);
+    for(const s of [-1,1]){
+      c.fillStyle=winter?'#a9c4df':'#a1c575';
+      for(const bank of [-1,1]) c.fillRect(px(s*(springX-4.5)),py(bank*24-7.5),s*15*k,15*k);
+      c.fillStyle='#65cbdc';
+      c.fillRect(px(s*springX),py(-1.5),s*(MAP_W/2-springX)*k,3*k);
+      c.fillStyle='#c67c53';
+      c.fillRect(px(s*streamBridgeX-1),py(-2),2*k,4*k);
+    }
     c.lineJoin = 'round';
     LANES.forEach((l, i) => {
-      c.strokeStyle = g.plan.lanes.includes(i) ? '#cdb88d' : '#646852';
+      c.strokeStyle = g.plan.lanes.includes(i) ? '#ee7545' : winter ? '#f0f6ff' : '#fff0cb';
       c.lineWidth = 3 * k;
       c.beginPath();
       l.pts.forEach(([x, z], j) => (j ? c.lineTo(px(x), py(z)) : c.moveTo(px(x), py(z))));
       c.stroke();
     });
-    c.strokeStyle = '#b9bfc8';
+    c.strokeStyle = palette.ink;
     c.lineWidth = 1.3 * k;
-    c.strokeRect(px(-RING), py(-RING), RING * 2 * k, RING * 2 * k);
+    if(!g.realm)c.strokeRect(px(-RING), py(-RING), RING * 2 * k, RING * 2 * k);
+    else for(const b of g.realm.buildings){
+      const s=SITES[b.site];c.fillStyle=b.kind===4?palette.ink:palette.gold;
+      c.fillRect(px(s.x-1.5),py(s.z-1.5),3*k,3*k);
+    }
     for (const gate of g.gates) {
+      if(g.realm&&!g.realm.gates[gate.lane])continue;
       const full = g.gateHp(gate) / g.gateMax(gate);
-      c.fillStyle = full > 0.5 ? '#6fbf7e' : full > 0 ? '#f0b04c' : '#1b1e22';
-      const wide = gate.x === 0;
+      c.fillStyle = full > 0.5 ? palette.teal : full > 0 ? '#f0b04c' : '#1b1e22';
+      const wide = gate.lane%2===0;
       c.fillRect(px(gate.x - (wide ? 2.4 : 1.2)), py(gate.z - (wide ? 1.2 : 2.4)), (wide ? 4.8 : 2.4) * k, (wide ? 2.4 : 4.8) * k);
     }
     for (const t of g.towers) {
       c.fillStyle = hex(TOWERS[t.type].color);
       c.fillRect(px(t.x) - 1.3 * k, py(t.z) - 1.3 * k, 2.6 * k, 2.6 * k);
     }
-    c.fillStyle = '#3fb3c8';
-    c.fillRect(px(-2.4), py(-2.4), 4.8 * k, 4.8 * k);
+    c.fillStyle = palette.ink;
+    c.fillRect(px(centerX-2.4), py(centerZ-2.4), 4.8 * k, 4.8 * k);
     for (const e of g.enemies) {
       if (e.dead) continue;
       c.fillStyle = e.type === 'boss' ? '#ff6ad5' : '#ff4b36';
@@ -516,34 +562,108 @@ export class Ui {
       c.fill();
     }
     const corners = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([x, y]) => this.view.groundAt(x, y));
-    c.strokeStyle = '#fff6dc';
+    c.strokeStyle = palette.teal;
     c.lineWidth = 2;
     c.beginPath();
     corners.forEach((p, i) => (i ? c.lineTo(px(p.x), py(p.z)) : c.moveTo(px(p.x), py(p.z))));
     c.closePath();
     c.stroke();
+
+    // North stays up. Both arrows point along the actual view, including during easing.
+    const { heading, focus } = this.view;
+    c.save();
+    c.translate(px(focus.x), py(focus.z));
+    c.rotate(heading);
+    c.beginPath();
+    c.moveTo(0, -19);
+    c.lineTo(12, 12);
+    c.lineTo(0, 7);
+    c.lineTo(-12, 12);
+    c.closePath();
+    c.fillStyle = palette.coral;
+    c.fill();
+    c.lineWidth = 7;
+    c.strokeStyle = palette.ink;
+    c.stroke();
+    c.lineWidth = 4;
+    c.strokeStyle = palette.stone;
+    c.stroke();
+    c.restore();
+
+    const degrees = Math.round(heading * 180 / Math.PI);
+    if (this.lastHeading !== degrees) {
+      this.lastHeading = degrees;
+      $('needle').setAttribute('transform', 'rotate(' + degrees + ')');
+      const bearing = ((degrees % 360) + 360) % 360;
+      const direction = ['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing / 45) % 8];
+      $('compass').title = 'Facing ' + direction + ' ' + bearing + '\u00b0. Click to restore the starting angle.';
+      $('compass').setAttribute('aria-label', 'Reset camera direction. Facing ' + direction + ', ' + bearing + ' degrees.');
+    }
   }
 
   // ---------------------------------------------------------------- start and end screens
 
   private showIntro(): void {
-    this.modal(`<h1>Four Roads</h1>
-      <p>Enemies march on your keep, and more roads open as the waves go on. Build a fortress and hold it for ${LAST_WAVE} waves.</p>
+    document.body.classList.add('title');
+    this.modal(`<header class="wordmark">
+        <h1><img src="${wordmark}" alt="Four Roads"></h1>
+      </header>
+      <footer>
+        <button class="classic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>Classic · 10 waves</button>
+        <button id="guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4Q7 2 11 5V21Q7 18 1 20ZM23 4Q17 2 13 5V21Q17 18 23 20Z"/></svg>How to play</button>
+        <a class="season" href="?season=${winter ? 'summer' : 'winter'}" aria-label="Switch to ${winter ? 'summer' : 'winter'}">
+          <span>Season</span><b>${winter ? 'Winter' : 'Summer'}</b>
+        </a>
+      </footer>
+      <section id="instructions" class="panel" hidden>
+      <h2>How to play</h2>
+      <p>In Classic, defend your castle for 10 waves. In Kingdom, choose a dry tile on the island, pin it and found your keep. Hold four roads for 100 waves.</p>
       <ul class="tiles">
         <li>${glyph('arrow')}<b>Open ground</b><span>Click any free tile to build a tower.</span></li>
         <li>${glyph('archers')}<b>The wall</b><span>Towers up here reach further.</span></li>
         <li>${glyph('gate')}<b>The gates</b><span>Strengthen them and add traps.</span></li>
       </ul>
+      <p><b>Kingdom</b> opens your town. Use Build to add a gate on the first active road, then click grass for towers. Place camps, farms and quarries near resources. Assign workers in People and collect production after each wave. Upgrade your keep in Town from wave 6.</p>
       <ul class="keys">
-        <li><kbd>WASD</kbd>Look around</li>
+        <li><kbd>WASD</kbd>Pan camera</li>
+        <li><kbd>Q / E</kbd>Turn 45 degrees</li>
+        <li><kbd>Drag</kbd>Rotate freely</li>
+        <li><kbd>Compass</kbd>Reset angle</li>
         <li><kbd>Wheel</kbd>Zoom</li>
         <li><kbd>Space</kbd>Back to the keep</li>
         <li><kbd>R</kbd>Repair all gates</li>
         <li><kbd>P</kbd>Pause</li>
         <li><kbd>F</kbd>Full screen</li>
       </ul>
-      <p class="hint">You can also look around by moving the mouse to the edge of the screen.</p>
-      <button class="main">Start the run</button>`, () => this.act.begin());
+      <p class="hint">Drag left or right to turn the view. Hold the right mouse button to pan. Click the compass to restore the starting angle.</p>
+      <button id="back">Back to title</button></section>`, () => {
+        document.body.classList.remove('title');
+        this.act.begin();
+      });
+    titleButtons();
+    const guide = $('instructions');
+    const menu = $('modal').querySelectorAll<HTMLElement>('footer > *');
+    menu.forEach(item => {
+      item.addEventListener('pointerenter', () => item.focus({ preventScroll: true }));
+    });
+    $('guide').onclick = () => {
+      guide.hidden = false;
+      $('back').focus({ preventScroll: true });
+      $('modal').scrollTop = 0;
+    };
+    $('back').onclick = () => {
+      guide.hidden = true;
+      $('guide').focus();
+    };
+    $('modal').onkeydown = e => {
+      if (!document.body.classList.contains('title')) return;
+      if (e.key === 'Escape' && !guide.hidden) $('back').click();
+      if (guide.hidden && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        const index = Array.from(menu).findIndex(item => item === document.activeElement);
+        menu[(index + (e.key === 'ArrowUp' ? -1 : 1) + menu.length) % menu.length].focus();
+      }
+    };
   }
 
   showEnd(): void {
@@ -554,10 +674,10 @@ export class Ui {
       <p>${won ? `You held all ${LAST_WAVE} waves with ${g.hp} health left.` : `You reached wave ${g.wave} of ${LAST_WAVE}.`}</p>
       <ul class="tiles score">
         <li><b>${g.kills}</b><span>Enemies killed</span></li>
-        <li><b>${g.towers.length}</b><span>Buildings standing</span></li>
+        <li><b>${g.towers.length+(g.realm?.buildings.filter(b=>b.kind!==7).length??0)+(g.realm?.gates.filter(Boolean).length??0)}</b><span>Buildings standing</span></li>
         <li><b>${taken}</b><span>Upgrades taken</span></li>
       </ul>
-      <button class="main">Start a new run</button>`, () => this.act.restart());
+      <button class="main">${campaign?"Return to title":"Start a new run"}</button>`, () => campaign?menu():this.act.restart());
   }
 
   private modal(html: string, go: () => void): void {

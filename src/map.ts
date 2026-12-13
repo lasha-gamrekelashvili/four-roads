@@ -1,14 +1,18 @@
-// The map is a grid of square tiles. Four roads run along it into the keep at (0, 0),
-// a wall surrounds the keep, and every other tile can be built on.
+import {campaign, survey, founded, kx,kz, cols,rows, routes, directions,distance, wet} from './world.ts';
+// The map is a grid of square tiles. Four roads run along it into the chosen keep.
+// Classic uses the original roads and a fixed central ring of walls.
 // Units are world units. x runs west to east, z runs north to south.
 
 /** Size of one tile. Roads and the wall are exactly one tile wide. */
 export const TILE = 3;
 /** Map size in tiles. Odd numbers, so the keep sits on the middle tile. */
-const COLS = 33;
-const ROWS = 23;
+const COLS = campaign?cols:49;
+const ROWS = campaign?rows:29;
 export const MAP_W = COLS * TILE;
 export const MAP_H = ROWS * TILE;
+// The springs, their rocky banks and the four coastal ridges are scenery.
+export const springX = MAP_W / 2 - 10.5;
+export const streamBridgeX = springX + 5;
 export const ROAD_W = TILE;
 export const KEEP_RADIUS = 3;
 /** Height of the walkway on the wall. Towers on the wall stand on this. */
@@ -36,10 +40,11 @@ function lane(name: string, pts: Pt[]): Lane {
 
 // Road corners must sit on tile centres, which are multiples of TILE.
 const west: Pt[] = [[-MAP_W / 2, -12], [-36, -12], [-36, 9], [-21, 9], [-21, 0], [0, 0]];
-const north: Pt[] = [[12, -MAP_H / 2], [12, -27], [-12, -27], [-12, -21], [0, -21], [0, 0]];
+const north: Pt[] = [[27, -MAP_H / 2], [27, -36], [12, -36], [12, -27], [-12, -27], [-12, -21], [0, -21], [0, 0]];
 const mirror = (pts: Pt[]): Pt[] => pts.map(([x, z]) => [-x, -z] as const);
 
-export const LANES: Lane[] = [
+export const centerX=founded?kx:0, centerZ=founded?kz:0;
+export const LANES: Lane[] = campaign ? routes(centerX,centerZ).map((pts,i)=>lane(['North','East','South','West'][i],pts)) : [
   lane('North', north),
   lane('East', mirror(west)),
   lane('South', mirror(north)),
@@ -47,7 +52,21 @@ export const LANES: Lane[] = [
 ];
 
 /** Where each road passes through the inner wall, in the same order as LANES. */
-export const GATES: Pt[] = [[0, -RING], [RING, 0], [0, RING], [-RING, 0]];
+export const GATES: Pt[] = directions.map(([dx,dz])=>[centerX+dx*RING,centerZ+dz*RING]);
+export function streamAt(x:number,z:number){
+ return wet(x,z) && (survey || distance(x,z)>22);
+}
+// Road vertices lie exactly on tile boundaries. Either adjacent stream tile
+// can own a bridge there. Sample both sides across the road's width.
+export function bridgeVertex(x:number,z:number){
+ for(const dx of [-.01,.01])for(const dz of [-.01,.01])
+  if(spanAt(Math.round((x+dx)/TILE)*TILE,Math.round((z+dz)/TILE)*TILE))return true;
+ return false;
+}
+export function spanAt(x:number,z:number){
+ return campaign?streamAt(x,z)&&distToRoad(x,z)<TILE/2:
+ (Math.abs(x)===36&&Math.abs(z)<=3)||(Math.abs(z)===27&&Math.abs(x)<=3);
+}
 
 /** A tile you can build on: open ground, a piece of the wall, or a corner of the wall. */
 export interface Site {
@@ -77,16 +96,20 @@ export function distToRoad(x: number, z: number): number {
 
 function siteFor(x: number, z: number): Site | null {
   const ax = Math.abs(x), az = Math.abs(z);
-  if (Math.max(ax, az) === RING) {
+  if (!campaign && Math.max(ax, az) === RING) {
     if (ax === az) return { x, z, kind: 'corner', side: -1, out: Math.atan2(x, z) };
     const side = az === RING ? (z < 0 ? 0 : 2) : x > 0 ? 1 : 3;
     // A gatehouse takes up three tiles.
     if (Math.min(ax, az) <= TILE) return null;
     return { x, z, kind: 'wall', side, out: Math.atan2(GATES[side][0], GATES[side][1]) };
   }
-  if (Math.max(ax, az) <= TILE) return null; // the keep
-  if (distToRoad(x, z) < TILE) return null;
-  return { x, z, kind: 'ground', side: -1, out: Math.atan2(x, z) };
+  if (!survey && distance(x,z) <= TILE) return null; // the keep
+  if (!survey && distToRoad(x, z) < TILE) return null;
+  if (streamAt(x,z)) return null;
+  if (ax >= springX - TILE && az <= TILE) return null;
+  if (ax >= springX - TILE && az >= 18 && az <= 30) return null;
+  if (LANES.some(({pts}) => Math.hypot(x - pts[0][0], z - pts[0][1]) < 5)) return null;
+  return { x, z, kind: 'ground', side: -1, out: Math.atan2(x-centerX, z-centerZ) };
 }
 
 /** Every tile you can build on. */
@@ -124,13 +147,14 @@ export function poseAt(l: Lane, d: number, out: Pose): Pose {
   return out;
 }
 
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
+export function mulberry32(seed: number) {
+  const random = () => {
+    const a = random.state = (random.state + 0x6d2b79f5) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  random.state=seed>>>0;
+  return random;
 }

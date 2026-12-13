@@ -124,4 +124,9 @@ export const CARDS: Card[] = [
   { id: 'cheap', name: 'Good foundations', max: 1, text: 'Building and upgrading costs 15% less.', apply: g => { g.mods.costMul *= 0.85; } },
 ];
 
+CARDS.push(
+ {id:'realm-charter',name:'Royal charter',max:100,text:'Gain 180 gold for the next wave.',apply:g=>{g.gold+=180}},
+ {id:'realm-skill',name:'Veteran crews',max:100,text:'All towers gain 8% damage.',apply:g=>{g.mods.dmgAll+=.08}},
+ {id:'realm-fort',name:'City guard',max:100,text:'Repair the keep for 6 and increase maximum health by 2.',apply:g=>{g.maxHp+=2;g.hp=Math.min(g.maxHp,g.hp+6)}},
+);
 export const CARD_BY_ID = new Map(CARDS.map(c => [c.id, c]));

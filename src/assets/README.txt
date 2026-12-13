@@ -1,5 +1,6 @@
 Model files (.glb) go here. See src/assets.ts for the names the game looks for.
-Anything without a file here is drawn with simple shapes from src/models.ts.
+The default scene uses procedural 3D meshes. See src/castle.ts for the fortifications,
+src/models.ts for towers, src/raiders.ts for enemies and src/forest.ts for pines and rocks.
 
 Right now the game uses no model files. All seven are kept in saved-models/.
 To use one again, move it from there into this folder. Nothing else has to change.
@@ -26,6 +27,11 @@ Meshy textures are 2048px and about 3 MB each, so shrink every new file before i
 
 The game fixes size and position by itself. Only the direction is set by hand: `quarters` in src/assets.ts.
 
-Still grey-box: every tower except the Arrow tower, the gate doors, the enemies, and the trees.
 Wall pieces need flat ends and a flat walkway. The game stretches them to fit a tile exactly.
-The ground is not a model. It is painted in src/ground.ts.
+
+See ../../ART_DIRECTION.md for the approved visual style. The current title uses
+island.webp and island-logo.webp. The playable island uses meshes
+in island.ts, forest.ts and castle.ts. portal.ts draws the four spawn doorways.
+kingdom.webp supplies building materials. src/landscape.ts samples highlands.webp
+for flagstones, snow and grass. Keep the quadrant layout when replacing the atlas.
+src/ink.ts draws outlines from scene depth after the 3D scene renders.

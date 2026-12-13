@@ -1,25 +1,43 @@
+import {campaign,survey,founded,deposit,distance as fromKeep,eastLimit,southLimit,noise} from './world.ts';
+import {Village,SurveyMarker} from './village.ts';
+import { coastLife } from './harbor.ts';
+import {width,height,groundY,roadY,surfaceY,lowland,terraces,roadWorks} from './relief.ts';
+import { palette } from './island-theme.ts';
+import { pine, crag } from './forest.ts';
+import { Ink } from './ink.ts';
+import { SiteFocus } from './focus.ts';
+import { island } from './island.ts';
+import { gateway } from './portal.ts';
+import { lights } from './lights.ts';
+import { winter } from './season.ts';
 // Draws the sim with Three.js and owns the camera.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+import { meadow, trail, wildflowers, snowfall } from './landscape.ts';
 import { warmUp } from './assets.ts';
 import { ENEMIES, ENEMY_ORDER, TOWERS } from './config.ts';
 import type { EnemyId, TowerId } from './config.ts';
-import { Ground, tuftGeometry } from './ground.ts';
-import { GATES, LANES, MAP_H, MAP_W, RING, SITES, TILE, WALL_H, distToRoad, mulberry32, siteAt } from './map.ts';
-import {
-  PLANKS, cornerModel, enemyGeometry, gateModel, keepModel, mat, palisadeModel, stoneWallModel, towerModel, towerScale,
-} from './models.ts';
+import {centerX,centerZ,bridgeVertex, GATES, LANES, MAP_H, MAP_W, RING, ROAD_W, SITES, TILE, WALL_H, distToRoad, mulberry32, siteAt } from './map.ts';
+import { PLANKS, cornerModel, gateModel, keepModel, palisadeModel, stoneWallModel } from './castle.ts';
+import { mat } from './kit.ts';
+import { enemyGeometry, raiderMaterial, raiderShadow } from './raiders.ts';
+import { towerModel, towerScale } from './models.ts';
 import type { TowerModel } from './models.ts';
 import type { Sim } from './sim.ts';
 
 /** Frames the whole inner wall below the panels at the top of the screen. */
-const HOME = { x: 0, z: -0.4 };
-const TILT = (55 * Math.PI) / 180;
+const HOME = { x: centerX+.9, z: centerZ+1.6 };
+const YAW = Math.PI / 6;
+const TILT = (46 * Math.PI) / 180;
 const FOV = 38;
 const MIN_DIST = 22;
-const MAX_DIST = 64;
+const MAX_DIST = 175;
 const MAX_ENEMIES = 256;
+
+const ROAD_OPEN = new THREE.Color(0xffdcab);
+const ROAD_SHUT = new THREE.Color(winter ? 0xb4adb8 : 0xd2bbad);
 
 
 interface Boom { mesh: THREE.Mesh; t: number; life: number; r: number }
@@ -39,68 +57,98 @@ export interface Highlight {
 }
 
 /** Height a building stands at on this site. */
-const siteY = (i: number) => (SITES[i].kind === 'ground' ? 0.04 : WALL_H + 0.04);
+const siteY = (i:number) => groundY(SITES[i].x,SITES[i].z)+(SITES[i].kind === "ground"?0:WALL_H)+.04;
 
 export class View {
-  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 400);
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 740);
   /** Where the camera is heading. The real position eases towards it. */
-  readonly goal = { ...HOME, dist: 52 };
-  private at = { ...HOME, dist: 52 };
+  readonly goal = { ...HOME, dist: 59, yaw: YAW };
+  private at = { ...HOME, dist: 59, yaw: YAW };
 
+  // The camera sits on the opposite end of the viewing direction.
+  // Map north is -Z, and compass headings increase clockwise.
+  get heading(): number { return -this.renderedYaw; }
+  get focus(): Readonly<typeof this.at> { return this.at; }
+  private renderedYaw = YAW;
+  private autoFrame = true;
+  private ink = new Ink();
   private renderer: THREE.WebGLRenderer;
+  private snow = winter ? snowfall() : null;
+  private glow = lights();
+  private portals: ReturnType<typeof gateway>[] = [];
   private scene = new THREE.Scene();
-  private sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+  private sun = new THREE.DirectionalLight(winter ? 0xffe5c1 : 0xfff1e8, winter ? 2.65 : 3.06);
   private overlay: CanvasRenderingContext2D;
   private ray = new THREE.Raycaster();
   private time = 0;
+  private march = 0;
+  intro = true;
+  private opening = 1;
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  private sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial(), 360);
+  private particles: { x: number; y: number; z: number; vx: number; vz: number; age: number; color: number }[] = [];
 
-  private ground = new Ground();
+  private roads: THREE.MeshLambertMaterial[] = [];
   /** Invisible shapes you can click. Open ground is worked out from the grid instead. */
   private hitBoxes: THREE.Mesh[] = [];
   private wallHits = new Map<number, THREE.Mesh>();
   private gridLines!: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private hoverTile!: THREE.Mesh;
-  private chosenTile!: THREE.Mesh;
+  private hoverTile = new SiteFocus(false);
+  private chosenTile = new SiteFocus(true);
   /** Trees and rocks by tile, so building there can clear them. */
   private plants = new Map<number, { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4 }[]>();
   private sections = new Map<number, { root: THREE.Object3D; stone: boolean }>();
   private gates: { root: THREE.Group; key: string }[] = [];
-  private towers = new Map<number, { model: TowerModel; level: number; born: number; hit: THREE.Mesh | null }>();
+  private towers = new Map<number, { model: TowerModel; level: number; born: number; upgrade: boolean; shots: number; fired: number; hit: THREE.Mesh | null }>();
   private hordes = new Map<EnemyId, THREE.InstancedMesh>();
   private arrows: THREE.InstancedMesh;
   private balls: THREE.InstancedMesh;
   private ice: THREE.InstancedMesh;
   private bolts: THREE.InstancedMesh;
-  private rangeRing: THREE.Mesh;
-  private rangeDisc: THREE.Mesh;
+  private groundMeshes: THREE.Mesh[] = [];
+  private coast = coastLife();
+  private village = founded?new Village():null;
+  readonly marker = survey?new SurveyMarker(eastLimit,southLimit):null;
+  private gateHits:THREE.Mesh[]=[];
+  private lastRevision=-1;
+  private rangeOverlay = new THREE.Group();
+  private selection = new THREE.Vector3();
   private booms: Boom[] = [];
   private zaps: Zap[] = [];
   private floaters: Floater[] = [];
   private shake = 0;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.overlay = overlay.getContext('2d')!;
 
-    this.scene.background = new THREE.Color(0x232b2a);
-    this.scene.fog = new THREE.Fog(0x232b2a, 70, 130);
-    this.scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x55523f, 1.5), this.sun, this.sun.target);
+    this.scene.fog = new THREE.Fog(0xa9e4ed, 70, 130);
+    if (this.snow) this.scene.add(this.snow.flakes);
+    this.scene.add(this.camera);
+    this.scene.background = this.scene.fog.color;
+    this.scene.add(new THREE.HemisphereLight(0xe1eaff, 0xe5bace, 1.76), this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 160 });
+    // Keep the shadow texels fixed relative to the map during camera moves.
+    this.sun.position.set(-64, 75, 39);
+    Object.assign(this.sun.shadow.camera, { left: -90, right: 90, top: 76, bottom: -76, near: 1, far: 220 });
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.05;
 
-    this.scene.add(this.ground.mesh);
-    this.buildRoadPosts();
+    this.addInstanced(this.sparks);
+    this.buildGround();
+    this.buildRoads();
+    this.scene.add(this.glow.points);
     this.buildScenery();
     this.buildSites();
-    this.scene.add(keepModel());
+    this.scene.add(this.marker?.root??this.village?.root??keepModel());
 
     for (const type of ENEMY_ORDER) {
-      const m = new THREE.InstancedMesh(enemyGeometry(type), new THREE.MeshLambertMaterial({ flatShading: true }), MAX_ENEMIES);
+      const m = new THREE.InstancedMesh(enemyGeometry(type), raiderMaterial(), MAX_ENEMIES);
+      m.geometry.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(MAX_ENEMIES), 1));
+      m.customDepthMaterial = raiderShadow();
       m.castShadow = true;
       this.hordes.set(type, this.addInstanced(m));
     }
@@ -109,17 +157,31 @@ export class View {
     this.ice = this.addInstanced(new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.34), mat(0x9fe6fb, 0.7), 200));
     this.bolts = this.addInstanced(new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 1), new THREE.MeshBasicMaterial({ color: 0xd9ceff }), 300));
 
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: 0.85, depthWrite: false });
-    this.rangeRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96).rotateX(-Math.PI / 2), ringMat);
-    this.rangeDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 96).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: 0.1, depthWrite: false }),
-    );
-    this.rangeRing.position.y = 0.16;
-    this.rangeDisc.position.y = 0.14;
-    this.scene.add(this.rangeRing, this.rangeDisc);
+    // Reuse the terrain for the range indicator so it hugs each terrace.
+    const rangeMat = new THREE.ShaderMaterial({
+      uniforms: { selection: {value: this.selection} },
+      transparent:true, depthWrite:false,
+      vertexShader:`varying vec2 world;
+        void main(){
+          world=position.xz;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position+vec3(0.,.125,0.),1.);
+        }`,
+      fragmentShader:`varying vec2 world; uniform vec3 selection;
+        void main(){
+          float edge=selection.z-distance(world,selection.xy);
+          if(edge<0.) discard;
+          gl_FragColor=vec4(1.,.89,.54,mix(.85,.08,smoothstep(.06,.14,edge)));
+        }`
+    });
+    for (const ground of this.groundMeshes) this.rangeOverlay.add(new THREE.Mesh(ground.geometry,rangeMat));
+    this.scene.add(this.rangeOverlay);
 
     this.resize();
+    if(survey){
+      this.autoFrame=false;this.opening=0;
+      this.at.dist=this.goal.dist=this.overviewDistance;
+      this.at.yaw=this.goal.yaw=.17;
+    }
     warmUp(this.renderer, this.scene, this.camera);
   }
 
@@ -132,73 +194,107 @@ export class View {
 
   // ---------------------------------------------------------------- static world
 
-  private buildRoadPosts(): void {
-    // Two posts mark where each road enters the map.
-    for (const lane of LANES) {
-      const [ex, ez] = lane.pts[0];
-      const alongX = lane.pts[1][0] !== ex;
-      for (const side of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.ConeGeometry(0.7, 4, 5), mat(0x3a3440));
-        post.position.set(ex + (alongX ? 0 : side * 2.8), 2, ez + (alongX ? side * 2.8 : 0));
-        post.castShadow = true;
-        this.scene.add(post);
+  private buildGround(): void {
+    const {lawn,cliff,faces}=terraces(meadow());
+    this.groundMeshes.push(lawn,faces);
+    this.scene.add(lawn,faces,cliff,this.coast.root,island(),survey?new THREE.Group():roadWorks(),wildflowers());
+  }
+
+  private buildRoads(): void {
+    const map = trail();
+    LANES.forEach((lane, i) => {
+      const m = new THREE.MeshLambertMaterial({ map, color: ROAD_SHUT.clone() });
+      const parts: THREE.BufferGeometry[] = [];
+      for (let p = 1; p < lane.pts.length; p++) {
+        const [ax, az] = lane.pts[p - 1];
+        const [bx, bz] = lane.pts[p];
+        const len = Math.hypot(bx - ax, bz - az);
+        parts.push(new THREE.PlaneGeometry(ROAD_W, len,1,Math.round(len/.375)).rotateX(-Math.PI / 2).rotateY(Math.atan2(bx - ax, bz - az)).translate((ax + bx) / 2, 0, (az + bz) / 2));
+        parts.push(new THREE.CircleGeometry(ROAD_W / 2, 16).rotateX(-Math.PI / 2).translate(bx, 0, bz));
       }
-    }
+      const geometry = mergeGeometries(parts);
+      const { position, uv } = geometry.attributes;
+      for (let j = 0; j < position.count; j++) {
+        const x=position.getX(j), z=position.getZ(j);
+        // The chalk trail disappears underneath the timber deck.
+        const onSpan = campaign ? bridgeVertex(x,z) : (Math.abs(Math.abs(x)-36)<=1.5 && Math.abs(z)<4.5) ||
+          (Math.abs(Math.abs(z)-27)<=1.5 && Math.abs(x)<4.5);
+        position.setY(j, roadY(x,z)-(onSpan ? 1.5 : 0));
+        uv.setXY(j, (position.getX(j) + 2.77 + position.getZ(j) * .08) / 6, (position.getZ(j) + 3.18 - position.getX(j) * .06) / 6);
+      }
+      geometry.computeVertexNormals();
+      const road = new THREE.Mesh(geometry, m);
+      road.position.y = 0.03;
+      road.receiveShadow = true;
+      this.roads.push(m);
+      if(!survey){this.scene.add(road); this.groundMeshes.push(road);}
+
+      const [ex, ez] = lane.pts[0];
+      const portal = gateway(i);
+      portal.root.position.set(ex,lowland,ez);
+      portal.root.rotation.y = -i * Math.PI/2;
+      this.portals.push(portal);
+      this.scene.add(portal.root);
+    });
   }
 
   private buildScenery(): void {
     const rand = mulberry32(21);
-    interface Plant { site: number; m: THREE.Matrix4; color?: number }
+    interface Plant { site: number; m: THREE.Matrix4 }
     const trees: Plant[] = [];
     const rocks: Plant[] = [];
-    const tufts: Plant[] = [];
-    const blooms: Plant[] = [];
-    const pebbles: Plant[] = [];
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     SITES.forEach((t, site) => {
+      if(campaign){
+        if((founded&&fromKeep(t.x,t.z)<=6)||LANES.some(l=>Math.hypot(t.x-l.pts[0][0],t.z-l.pts[0][1])<5))return;
+        const d=deposit(t.x,t.z);
+        const tree=d==='wood';
+        if(d!=='stone'&&!tree)return;
+        const s=(.62+noise(t.x,t.z,11)*.62)*(!survey&&distToRoad(t.x,t.z)<=3?.68:1);
+        const m=new THREE.Matrix4().compose(new THREE.Vector3(t.x,groundY(t.x,t.z),t.z),q.setFromAxisAngle(up,noise(t.x,t.z)*6),new THREE.Vector3(s,s,s));
+        (d==='stone'?rocks:trees).push({site,m});return;
+      }
       // Trees grow in clumps, and leave a clearing around the wall.
       const clump = Math.sin(t.x * 0.21 + 1) * Math.cos(t.z * 0.27) + rand() * 0.8;
-      if (t.kind !== 'ground' || clump < 0.75 || Math.max(Math.abs(t.x), Math.abs(t.z)) < RING + TILE * 2) return;
-      const s = 0.7 + rand() * 0.45;
+      if (t.kind !== 'ground' || clump < 0.44 || LANES.some(l => Math.hypot(t.x-l.pts[0][0],t.z-l.pts[0][1]) < 4.35) || Math.max(Math.abs(t.x), Math.abs(t.z)) < RING + TILE * 1.6) return;
+      const s = (0.65 + rand() * 0.5) * (distToRoad(t.x,t.z)<3.2 ? .72 : 1);
       const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(t.x + (rand() - 0.5) * 1.1, 0, t.z + (rand() - 0.5) * 1.1),
+        new THREE.Vector3(t.x + (rand() - 0.5) * 1.1, groundY(t.x,t.z), t.z + (rand() - 0.5) * 1.1),
         q.setFromAxisAngle(up, rand() * 6), new THREE.Vector3(s, s * (0.9 + rand() * 0.4), s));
       (rand() < 0.16 ? rocks : trees).push({ site, m });
     });
-    // Small things that make the ground look alive: grass, flowers, and stones beside the roads.
-    const small = (site: number, size: number, flat = 1): THREE.Matrix4 => new THREE.Matrix4().compose(
-      new THREE.Vector3(SITES[site].x + (rand() - 0.5) * 2.8, 0, SITES[site].z + (rand() - 0.5) * 2.8),
-      q.setFromAxisAngle(up, rand() * 6), new THREE.Vector3(size, size * flat, size));
-    SITES.forEach((t, site) => {
-      if (t.kind !== 'ground') return;
-      const yard = Math.max(Math.abs(t.x), Math.abs(t.z)) < RING;
-      const lush = Math.sin(t.x * 0.4) * Math.cos(t.z * 0.33 + 2) + rand();
-      const n = Math.floor(rand() * (yard ? 1.4 : 2) + (lush > 0.95 ? 2 : 0));
-      for (let i = 0; i < n; i++) tufts.push({ site, m: small(site, 0.7 + rand() * 0.6), color: [0x8a8f5c, 0x757b4d, 0x999a67][Math.floor(rand() * 3)] });
-      if (!yard && lush > 1.25) {
-        const color = [0xf4f1e6, 0xb9b4ea, 0xf2c6d8][Math.floor(rand() * 3)];
-        for (let i = 0; i < 5; i++) blooms.push({ site, m: small(site, 0.8 + rand() * 0.5), color });
+    // Continue the treeline past the last playable tile. Keep the entrance
+    // corridors clear and reuse the scenery instance batches.
+    for (let side = 0; side < 4; side++) {
+      const horizontal = side % 2 === 0;
+      const edge = horizontal ? height / 2 : width / 2;
+      const length = horizontal ? width : height;
+      const [ex, ez] = LANES[side].pts[0];
+      for (let u = -length / 2; u < length / 2; u += 2.1 + rand() * 1.8) {
+        const d = (edge + 0.07 + rand() * 1.2) * (side === 0 || side === 3 ? -1 : 1);
+        const x = horizontal ? u : d, z = horizontal ? d : u;
+        if (Math.abs(horizontal ? x - ex : z - ez) < 6.7 || (!horizontal && Math.abs(z)<4) || (horizontal && Math.abs(x-23*Math.sign(z))<2)) continue;
+        if (rand()<.24) continue;
+        const s = 0.72 + rand() * 0.7;
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(x, lowland, z),
+          q.setFromAxisAngle(up, rand() * Math.PI), new THREE.Vector3(s, s * (0.8 + rand() * 0.45), s));
+        (rand() < 0.14 ? rocks : trees).push({ site: -1, m });
       }
-      if (distToRoad(t.x, t.z) < TILE * 1.2) for (let i = Math.floor(rand() * 4); i > 0; i--) pebbles.push({ site, m: small(site, 0.1 + rand() ** 2 * 0.22, 0.7) });
-    });
-    const plant = (geo: THREE.BufferGeometry, color: number | THREE.Material, where: Plant[], shadow = true) => {
-      const im = new THREE.InstancedMesh(geo, typeof color === 'number' ? mat(color) : color, where.length);
-      where.forEach(({ site, m, color: own }, i) => {
+    }
+    const foliage = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true });
+    const plant = (geo: THREE.BufferGeometry, where: Plant[]) => {
+      const im = new THREE.InstancedMesh(geo, foliage, where.length);
+      where.forEach(({ site, m }, i) => {
         im.setMatrixAt(i, m);
-        if (own !== undefined) im.setColorAt(i, new THREE.Color(own));
-        this.plants.set(site, [...(this.plants.get(site) ?? []), { mesh: im, i, m }]);
+        if (site >= 0) this.plants.set(site, [...(this.plants.get(site) ?? []), { mesh: im, i, m }]);
       });
-      im.castShadow = shadow;
+      im.castShadow = true;
       im.receiveShadow = true;
       this.scene.add(im);
     };
-    plant(tuftGeometry(), new THREE.MeshLambertMaterial(), tufts, false);
-    plant(new THREE.IcosahedronGeometry(0.11).translate(0, 0.3, 0), new THREE.MeshLambertMaterial({ flatShading: true }), blooms, false);
-    plant(new THREE.DodecahedronGeometry(1).translate(0, 0.4, 0), 0xa09a8c, pebbles);
-    plant(new THREE.CylinderGeometry(0.18, 0.25, 1, 5).translate(0, 0.5, 0), 0x5e4836, trees);
-    plant(mergeGeometries([new THREE.ConeGeometry(1.15, 1.9, 6).translate(0, 1.7, 0), new THREE.ConeGeometry(0.8, 1.5, 6).translate(0, 2.7, 0)]), 0x4d7a3c, trees);
-    plant(new THREE.DodecahedronGeometry(0.9).translate(0, 0.35, 0), 0x7f8482, rocks);
+    for (let i = 0; i < 3; i++) plant(pine(i + 33), trees.filter((_, j) => j % 3 === i));
+    plant(crag(), rocks);
   }
 
   private buildSites(): void {
@@ -207,7 +303,7 @@ export class View {
     SITES.forEach((s, i) => {
       const y = siteY(i) + 0.03;
       const c = [[-h, -h], [h, -h], [h, h], [-h, h]];
-      c.forEach(([x, z], k) => {
+      if (s.kind === 'ground') c.forEach(([x, z], k) => {
         const [nx, nz] = c[(k + 1) % 4];
         lines.push(s.x + x, y, s.z + z, s.x + nx, y, s.z + nz);
       });
@@ -220,30 +316,22 @@ export class View {
       }
     });
     GATES.forEach(([x, z], i) => {
-      const wide = x === 0;
-      this.addHit({ kind: 'gate', i }, x, z, wide ? TILE * 3 : TILE, 4.6, wide ? TILE : TILE * 3);
+      const wide = i%2===0;
+      if(!campaign)this.addHit({ kind: 'gate', i }, x, z, wide ? TILE * 3 : TILE, 4.6, wide ? TILE : TILE * 3);
       this.gates.push({ root: new THREE.Group(), key: '' });
     });
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-    this.gridLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xf3f0d8, transparent: true, opacity: 0, depthWrite: false }));
-    const tile = (opacity: number) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(TILE - 0.1, 0.1, TILE - 0.1),
-        new THREE.MeshBasicMaterial({ color: 0xffdf85, transparent: true, opacity, depthWrite: false }),
-      );
-      m.visible = false;
-      return m;
-    };
-    this.hoverTile = tile(0.45);
-    this.chosenTile = tile(0.75);
-    this.scene.add(this.gridLines, this.hoverTile, this.chosenTile);
+    this.gridLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: winter ? 0x37608b : 0xf3f0d8, transparent: true, opacity: 0, depthWrite: false }));
+    this.scene.add(this.gridLines, this.hoverTile.mesh, this.chosenTile.mesh);
   }
 
   private addHit(pick: Pick, x: number, z: number, w: number, h: number, d: number): THREE.Mesh {
-    const hit = new THREE.Mesh(HIT_GEO);
-    hit.position.set(x, 0, z);
+    const corner = pick.kind === 'site' && SITES[pick.i].kind === 'corner';
+    const hit = new THREE.Mesh(corner ? CORNER_HIT : HIT_GEO);
+    if (corner) w = d = 4.52;
+    hit.position.set(x, groundY(x,z), z);
     hit.scale.set(w, h, d);
     hit.visible = false;
     hit.userData.pick = pick;
@@ -260,20 +348,36 @@ export class View {
   }
 
   /** Swaps wall sections and gates for the right model when something about them changes. */
-  private drawWalls(sim: Sim, hl: Highlight): void {
-    SITES.forEach((s, i) => {
+  private drawWalls(sim: Sim): void {
+    if(sim.realm && this.lastRevision!==sim.realm.revision){
+      this.lastRevision=sim.realm.revision;
+      for(const [i,hit] of this.wallHits){
+        if(SITES[i].kind!=='ground')continue;
+        this.scene.remove(hit);this.hitBoxes.splice(this.hitBoxes.indexOf(hit),1);this.wallHits.delete(i);
+      }
+      for (const b of sim.realm.buildings){
+        if(b.kind===4&&!this.wallHits.has(b.site)){
+          const s=SITES[b.site];this.wallHits.set(b.site,this.addHit({kind:'site',i:b.site},s.x,s.z,TILE,WALL_H+.5,TILE));
+        }
+      }
+    }
+    if(!campaign) SITES.forEach((s, i) => {
       if (s.kind !== 'wall') return;
       const stone = !!sim.towerAt(i);
       const old = this.sections.get(i);
       if (old?.stone === stone) return;
       if (old) this.scene.remove(old.root);
-      const root = stone ? stoneWallModel() : palisadeModel();
+      const root = stone ? stoneWallModel(i % 3) : palisadeModel(i % 3);
       root.position.set(s.x, 0, s.z);
       root.rotation.y = s.out;
       this.scene.add(root);
       this.sections.set(i, { root, stone });
     });
     sim.gates.forEach((g, i) => {
+      if(sim.realm){
+        if(!sim.realm.gates[i])return;
+        if(!this.gateHits[i])this.gateHits[i]=this.addHit({kind:'gate',i},g.x,g.z,i%2?3:9,4.6,i%2?9:3);
+      }
       const v = this.gates[i];
       const planks = Math.ceil((sim.gateHp(g) / sim.gateMax(g)) * PLANKS);
       const look = { level: g.level, planks, broken: g.broken, dropped: g.dropped, fitting: g.fitting };
@@ -281,15 +385,13 @@ export class View {
       if (key !== v.key) {
         this.scene.remove(v.root);
         v.root = gateModel(look);
-        v.root.rotation.y = Math.atan2(g.x, g.z);
+        v.root.rotation.y = Math.atan2(g.x-centerX, g.z-centerZ);
         v.key = key;
         this.scene.add(v.root);
       }
-      const jolt = g.shake > 0 ? Math.sin(this.time * 60 + i) * 0.07 : 0;
+      const jolt = g.shake > 0 ? Math.sin(this.march * 60 + i) * 0.07 : 0;
       v.root.position.set(g.x + jolt, 0, g.z + jolt);
-      const me: Pick = { kind: 'gate', i };
-      const lit = samePick(me, hl.hover) || samePick(me, hl.selected);
-      v.root.scale.setScalar(lit ? 1.05 : 1);
+
     });
   }
 
@@ -297,28 +399,63 @@ export class View {
 
   resize(): void {
     const w = innerWidth || 1, h = innerHeight || 1;
-    const dpr = Math.min(devicePixelRatio, 2);
+    const dpr = Math.min(devicePixelRatio, 1.75);
+    this.glow.uniforms.height.value = h * dpr;
+    if (this.snow) this.snow.uniforms.pixels.value = h * dpr;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    this.ink.resize(w, h, dpr);
     this.overlay.canvas.width = w * dpr;
     this.overlay.canvas.height = h * dpr;
     this.overlay.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if(this.autoFrame) {
+      this.goal.dist = Math.min(MAX_DIST, Math.max(59, 60 / this.camera.aspect));
+      if(this.intro) this.at.dist = this.goal.dist;
+    }
+  }
+
+  skipOpening(): boolean {
+    if (this.intro || this.opening === 0) return false;
+    this.opening = 0;
+    return true;
   }
 
   zoom(factor: number): void {
-    this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * factor, MIN_DIST, MAX_DIST);
+    this.skipOpening();
+    this.autoFrame = false;
+    this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * factor, MIN_DIST, Math.max(MAX_DIST, this.overviewDistance));
   }
 
-  /** Moves the camera by a distance in world units. */
+  turn(radians: number): void {
+    this.skipOpening();
+    this.goal.yaw -= radians;
+  }
+
+  stepTurn(direction: -1 | 1): void {
+    this.turn(direction * Math.PI / 4);
+  }
+
+  resetDirection(): void {
+    this.skipOpening();
+    // Choose the nearest equivalent of the starting angle after any number of orbits.
+    const delta = YAW - this.at.yaw;
+    this.goal.yaw = this.at.yaw + Math.atan2(Math.sin(delta), Math.cos(delta));
+  }
+
+  /** Move along the current screen axes, including while the camera turns. */
   pan(dx: number, dz: number): void {
-    this.goal.x += dx;
-    this.goal.z += dz;
+    this.skipOpening();
+    const forward = dz / Math.sin(TILT);
+    const { yaw } = this.at;
+    this.goal.x += dx * Math.cos(yaw) + forward * Math.sin(yaw);
+    this.goal.z += forward * Math.cos(yaw) - dx * Math.sin(yaw);
     this.clampGoal();
   }
 
   lookAt(x: number, z: number): void {
+    this.skipOpening();
     this.goal.x = x;
     this.goal.z = z;
     this.clampGoal();
@@ -326,6 +463,7 @@ export class View {
 
   home(): void {
     this.lookAt(HOME.x, HOME.z);
+    this.resetDirection();
   }
 
   /** World units covered by one screen pixel at the centre of the view. */
@@ -335,37 +473,63 @@ export class View {
 
   private clampGoal(): void {
     const half = this.goal.dist * Math.tan((FOV * Math.PI) / 360);
-    const mx = Math.max(0, MAP_W / 2 + 4 - half * this.camera.aspect * 0.85);
-    const mz = Math.max(0, MAP_H / 2 + 5 - (half / Math.sin(TILT)) * 0.85);
+    const mx = Math.max(MAP_W * .26, width / 2 + 10 - half * this.camera.aspect * 0.65);
+    const mz = Math.max(MAP_H * .24, height / 2 + 15 - (half / Math.sin(TILT)) * 0.57);
     this.goal.x = THREE.MathUtils.clamp(this.goal.x, -mx, mx);
     this.goal.z = THREE.MathUtils.clamp(this.goal.z, -mz, mz);
   }
 
-  private moveCamera(dt: number): void {
+  private get overviewDistance() {
+    return Math.min(360, Math.max(192, 267 / this.camera.aspect))*(campaign?Math.max(width/147,height/94):1);
+  }
+
+  moveCamera(dt: number): void {
+    this.time += dt;
     this.clampGoal();
-    const k = 1 - Math.exp(-dt * 14);
+    const k = 1 - Math.exp(-dt * 11);
     this.at.x += (this.goal.x - this.at.x) * k;
     this.at.z += (this.goal.z - this.at.z) * k;
     this.at.dist += (this.goal.dist - this.at.dist) * k;
-    this.shake = Math.max(0, this.shake - dt * 2.5);
-    const jx = Math.sin(this.time * 71) * this.shake * 0.4, jz = Math.cos(this.time * 83) * this.shake * 0.4;
+    const remaining = this.goal.yaw - this.at.yaw;
+    this.at.yaw += remaining * (this.reduced.matches || Math.abs(remaining) < .0001 ? 1 : 1 - Math.exp(-dt * 15));
+    this.shake = this.reduced.matches ? 0 : Math.max(0, this.shake - dt * 2.5);
+    const jx = Math.sin(this.time * 42) * this.shake * 0.13, jz = Math.cos(this.time * 53) * this.shake * 0.13;
     const { x, z, dist } = this.at;
-    this.camera.position.set(x + jx, Math.sin(TILT) * dist, z + jz + Math.cos(TILT) * dist);
-    this.camera.lookAt(x + jx, 0, z + jz);
+    if (!this.intro) this.opening = this.reduced.matches ? 0 : Math.max(0, this.opening - dt / 3.4);
+    const mix = THREE.MathUtils.smootherstep(this.opening, 0, 1);
+    const yaw = this.at.yaw - .31 * mix, tilt = TILT - .18 * mix;
+    this.renderedYaw = yaw;
+    const overview = this.overviewDistance;
+    const distance = THREE.MathUtils.lerp(dist, overview, mix);
+    const seaBias = THREE.MathUtils.smoothstep(fromKeep(x,z), 14, 34);
+    const y = THREE.MathUtils.lerp(lowland*seaBias, -2.8, mix);
+    const tx = x + jx - centerX*mix, tz = z + jz + mix * (6-centerZ);
+    this.camera.position.set(tx + Math.sin(yaw)*Math.cos(tilt)*distance, y + Math.sin(tilt)*distance, tz + Math.cos(yaw)*Math.cos(tilt)*distance);
+    this.camera.lookAt(tx, y, tz);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = distance + 40;
+    fog.far = distance + 180;
     this.camera.updateMatrixWorld();
-    this.sun.position.set(x - 28, 60, z + 18);
-    this.sun.target.position.set(x, 0, z);
+
   }
 
   private aimRay(px: number, py: number): void {
     this.ray.setFromCamera(new THREE.Vector2((px / innerWidth) * 2 - 1, 1 - (py / innerHeight) * 2), this.camera);
   }
 
+  tile(px:number,py:number){
+    this.aimRay(px,py);
+    const p=this.ray.intersectObjects(this.groundMeshes,false)[0]?.point;
+    return p?{x:Math.round(p.x/TILE)*TILE,z:Math.round(p.z/TILE)*TILE}:null;
+  }
+
   pick(px: number, py: number): Pick | null {
     this.aimRay(px, py);
     const hit = this.ray.intersectObjects(this.hitBoxes, false)[0];
     if (hit) return hit.object.userData.pick as Pick;
-    const g = this.groundAt(px, py);
+    const land = this.ray.intersectObjects(this.groundMeshes,false)[0];
+    if(!land || land.object!==this.groundMeshes[0]) return null;
+    const g=land.point;
     const i = siteAt(g.x, g.z);
     return i !== null && SITES[i].kind === 'ground' ? { kind: 'site', i } : null;
   }
@@ -373,12 +537,12 @@ export class View {
   groundAt(px: number, py: number): { x: number; z: number } {
     this.aimRay(px, py);
     const { origin: o, direction: d } = this.ray.ray;
-    const t = d.y < -0.01 ? -o.y / d.y : 200;
+    const t = d.y < -0.01 ? (lowland-o.y) / d.y : 200;
     return { x: o.x + d.x * t, z: o.z + d.z * t };
   }
 
   project(x: number, y: number, z: number): { x: number; y: number } {
-    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const v = new THREE.Vector3(x, y+surfaceY(x,z), z).project(this.camera);
     return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
   }
 
@@ -400,17 +564,49 @@ export class View {
   }
 
   render(sim: Sim, dt: number, simDt: number, hl: Highlight): void {
-    this.time += dt;
-    this.moveCamera(dt);
+    if (this.snow) {
+      this.snow.flakes.visible = !this.reduced.matches;
+      if (this.intro || simDt > 0) this.snow.uniforms.elapsed.value += dt;
+    }
+    this.march += simDt;
+
     this.readEvents(sim);
     this.drawWorldState(sim, hl);
-    this.drawWalls(sim, hl);
+    if(!survey)this.drawWalls(sim);
+    if(sim.realm)this.village?.update(sim,this.reduced.matches?0:this.march,i=>this.clearPlants(i));
     this.drawTowers(sim, dt);
     this.drawEnemies(sim);
     this.drawShots(sim);
     this.drawEffects(simDt);
-    this.renderer.render(this.scene, this.camera);
-    this.drawOverlay(sim, dt, hl);
+    this.drawSparks(dt);
+    this.ink.draw(this.renderer, this.scene, this.camera, this.reduced.matches ? 0 : this.march);
+    if (!this.intro) this.drawOverlay(sim, dt, hl);
+  }
+
+  private burst(x: number, y: number, z: number, color: number): void {
+    if (this.reduced.matches) return;
+    for (let i = 0; i < 12 && this.particles.length < this.sparks.instanceMatrix.count; i++) {
+      const a = i * 2.4, speed = 1 + Math.random() * 3;
+      this.particles.push({ x, y, z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed, age: 0, color });
+    }
+  }
+
+  private drawSparks(dt: number): void {
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    let n = 0;
+    for (const p of this.particles) {
+      const t = p.age += dt;
+      if (t >= 0.55) continue;
+      const size = (0.55 - t) * 0.27;
+      m.makeScale(size, size * 1.6, size).setPosition(p.x + p.vx * t, p.y + t * (6 - 12 * t), p.z + p.vz * t);
+      this.sparks.setMatrixAt(n, m);
+      this.sparks.setColorAt(n, c.setHex(p.color));
+      this.particles[n++] = p;
+    }
+    this.particles.length = this.sparks.count = n;
+    if (!n) return;
+    this.sparks.instanceMatrix.needsUpdate = true;
+    this.sparks.instanceColor!.needsUpdate = true;
   }
 
   private readEvents(sim: Sim): void {
@@ -419,43 +615,54 @@ export class View {
       else if (e.t === 'zap') {
         const from = sim.towers.find(t => t.x === e.pts[0][0] && t.z === e.pts[0][1]);
         const h = (from && this.towers.get(from.id)?.model.muzzle) ?? 3;
-        this.zaps.push({ pts: e.pts.map(([x, z], i) => new THREE.Vector3(x, i === 0 ? h : 0.9, z)), t: 0 });
+        this.zaps.push({ pts: e.pts.map(([x, z], i) => new THREE.Vector3(x, i === 0 ? h : roadY(x,z)+0.9, z)), t: 0 });
       } else if (e.t === 'kill') {
-        this.floaters.push({ x: e.x, y: 1.5, z: e.z, text: `+${e.gold}`, color: '#ffd75e', t: 0 });
+        this.burst(e.x, roadY(e.x,e.z)+0.7, e.z, 0xffdc62);
+        this.floaters.push({ x: e.x, y: 1.5, z: e.z, text: `+${e.gold}`, color: '#ffda61', t: 0 });
         if (e.type === 'boss') this.boom(e.x, e.z, 5, 0xff6ad5);
       } else if (e.t === 'income') this.floaters.push({ x: e.x, y: 3, z: e.z, text: `+${e.gold}`, color: '#ffd75e', t: 0 });
       else if (e.t === 'leak') {
         this.shake = Math.min(1.5, this.shake + 0.35 + e.dmg * 0.1);
-        this.floaters.push({ x: 0, y: 5, z: 0, text: `-${e.dmg}`, color: '#ff7a66', t: 0 });
+        this.floaters.push({ x: centerX, y: 5, z: centerZ, text: `-${e.dmg}`, color: '#ff7a66', t: 0 });
       } else if (e.t === 'gate') {
-        const [x, z] = GATES[e.lane];
+        const {x,z}=sim.gates[e.lane];
         this.shake = Math.min(1.5, this.shake + 0.8);
         this.boom(x, z, 3.4, 0xd8c6a0);
         // Starting below zero keeps the message up for longer.
-        this.floaters.push({ x, y: 4.5, z, text: e.what === 'broken' ? 'Gate broken' : 'Portcullis down', color: e.what === 'broken' ? '#ff7a66' : '#ece6d6', t: -0.8 });
+        this.floaters.push({ x, y: 4.5, z, text: e.what === 'broken' ? 'Gate broken' : 'Portcullis down', color: e.what === 'broken' ? '#ff7a66' : '#fff9ec', t: -0.8 });
       }
     }
   }
 
   private boom(x: number, z: number, r: number, color: number): void {
+    this.burst(x, 0.4, z, color);
     const mesh = new THREE.Mesh(BOOM_GEO, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
-    mesh.position.set(x, 0.3, z);
+    mesh.position.set(x, roadY(x,z)+0.3, z);
     this.scene.add(mesh);
     this.booms.push({ mesh, t: 0, life: 0.32, r });
   }
 
   private drawWorldState(sim: Sim, hl: Highlight): void {
-    this.ground.update(sim.plan.lanes);
+    const time = this.reduced.matches ? 0 : this.intro ? this.time : this.march;
+    this.coast.update(time,sim.realm?.trip!==undefined && sim.realm.trip>=0);
+    this.glow.uniforms.time.value = time;
+    LANES.forEach((_, i) => {
+      const open = sim.plan.lanes.includes(i);
+      this.roads[i].color.lerp(open ? ROAD_OPEN : ROAD_SHUT, 0.08);
+      this.glow.uniforms.litLanes.value.setComponent(i, Number(open));
+      const uniforms = this.portals[i].uniforms;
+      uniforms.clock.value = time;
+      uniforms.power.value = Number(open);
+    });
 
     const used = new Set(sim.towers.map(t => t.spot));
-    for (const [i, hit] of this.wallHits) hit.scale.y = WALL_H + (used.has(i) ? 3.6 : 0.5);
+    for (const [i, hit] of this.wallHits) hit.scale.y = WALL_H + (!used.has(i) ? 0.5 : SITES[i].kind === 'corner' ? 3.6 : 2);
     // The grid shows while you plan and fades back during a fight.
-    const fade = sim.phase === 'build' ? 0.3 : 0.06;
+    this.gridLines.visible = !this.intro && !survey;
+    const fade = sim.phase === 'build' ? (hl.hover ? 0.115 : 0.035) : 0.01;
     this.gridLines.material.opacity += (fade - this.gridLines.material.opacity) * 0.08;
-    for (const [mesh, p] of [[this.hoverTile, hl.hover], [this.chosenTile, hl.selected]] as const) {
-      mesh.visible = p?.kind === 'site';
-      if (p?.kind === 'site') mesh.position.set(SITES[p.i].x, siteY(p.i) + 0.06, SITES[p.i].z);
-    }
+    this.hoverTile.show(samePick(hl.selected, hl.hover) ? null : hl.hover);
+    this.chosenTile.show(hl.selected);
 
     const target = hl.selected ?? hl.hover;
     const spot = target?.kind === 'site' ? target.i : null;
@@ -465,14 +672,8 @@ export class View {
       if (t) range = sim.range(t.type, t.level, spot);
       else if (hl.preview) range = sim.range(hl.preview, 1, spot);
     }
-    this.rangeRing.visible = this.rangeDisc.visible = range > 0;
-    if (range > 0 && spot !== null) {
-      for (const m of [this.rangeRing, this.rangeDisc]) {
-        m.position.x = SITES[spot].x;
-        m.position.z = SITES[spot].z;
-        m.scale.set(range, 1, range);
-      }
-    }
+    this.rangeOverlay.visible = range > 0;
+    if (range > 0 && spot !== null) this.selection.set(SITES[spot].x, SITES[spot].z, range);
   }
 
   private drawTowers(sim: Sim, dt: number): void {
@@ -482,31 +683,55 @@ export class View {
       let v = this.towers.get(t.id);
       if (!v || v.level !== t.level) {
         if (v) this.scene.remove(v.model.root);
-        const model = towerModel(t.type, t.level);
+        const model = towerModel(t.type, t.level, SITES[t.spot].kind === 'wall');
         model.root.position.set(t.x, siteY(t.spot), t.z);
         model.muzzle += siteY(t.spot);
-        if (TOWERS[t.type].place === 'wall') model.root.rotation.y = SITES[t.spot].out;
-        if (model.head) model.head.rotation.y = t.aim;
+        if (model.outward) model.root.rotation.y = SITES[t.spot].out;
+        if (model.pips) model.pips.rotation.y = -model.root.rotation.y;
+        if (model.head) model.head.rotation.y = t.aim - model.root.rotation.y;
         this.scene.add(model.root);
         const ground = SITES[t.spot].kind === 'ground';
         const hit = v?.hit ?? (ground ? this.addHit({ kind: 'site', i: t.spot }, t.x, t.z, 2.4, 4, 2.4) : null);
-        v = { model, level: t.level, born: this.time, hit };
+        this.burst(t.x, siteY(t.spot), t.z, 0xfff3bc);
+        if (v) this.burst(t.x, model.muzzle, t.z, TOWERS[t.type].color);
+        v = { model, level: t.level, born: this.time, upgrade: !!v, shots: t.shots, fired: -1, hit };
         this.towers.set(t.id, v);
         this.clearPlants(t.spot);
       }
       const { root, head, idle } = v.model;
-      const age = Math.min(1, (this.time - v.born) / 0.28);
+      const age = this.reduced.matches ? 1 : Math.min(1, (this.time - v.born) / 0.5);
       const full = towerScale(t.level);
-      root.scale.setScalar(full * (age < 1 ? 0.4 + 0.6 * age + Math.sin(age * Math.PI) * 0.25 : 1));
+      // Settle on the foundation, then lift the top into place.
+      const rise = THREE.MathUtils.smoothstep(age, 0, 0.62);
+      const settle = Math.sin(Math.PI * THREE.MathUtils.smoothstep(age, 0.45, 1));
+      const width = v.upgrade ? 1 + 0.12 * Math.sin(Math.PI * age) : 0.68 + 0.32 * rise - 0.045 * settle;
+      const height = v.upgrade ? 1 + 0.14 * settle : 0.1 + 0.9 * rise + 0.14 * settle;
+      root.scale.set(width * full, height * full, width * full);
+      if (t.shots !== v.shots) {
+        v.fired = this.march;
+        v.shots = t.shots;
+      }
+      const pulse = this.reduced.matches ? 0 : Math.max(0, 1 - (this.march - v.fired) / 0.28);
       if (head) {
-        const turn = Math.atan2(Math.sin(t.aim - head.rotation.y), Math.cos(t.aim - head.rotation.y));
+        const left = t.aim - root.rotation.y - head.rotation.y;
+        const turn = Math.atan2(Math.sin(left), Math.cos(left));
         head.rotation.y += turn * Math.min(1, dt * 18);
         // A short kick backwards after each shot.
-        const kick = Math.max(0, t.cd * TOWERS[t.type].rate - 0.75) * 1.2;
+        const kick = pulse * pulse * (t.type === 'cannon' ? 0.36 : 0.22);
+        head.rotation.x = -kick * 0.44;
         head.position.x = -Math.sin(head.rotation.y) * kick;
         head.position.z = -Math.cos(head.rotation.y) * kick;
       }
-      if (idle) idle.rotation.y = this.time * 1.2;
+      if (idle && !this.reduced.matches) {
+        const beat = this.march * 2.4 + t.id * 1.7;
+        idle.rotation.y = beat * 0.6;
+        idle.position.y = idle.userData.baseY + Math.sin(beat) * 0.12 + pulse * 0.28;
+        idle.children[0].rotation.y = -beat * 1.4;
+        idle.children[0].rotation.z = Math.sin(beat) * 0.35;
+      }
+      if (v.model.pips && !this.reduced.matches) {
+        v.model.pips.position.y = 0.09 + 0.07 * Math.sin(this.march * 3 + t.id);
+      }
     }
     for (const id of this.towers.keys()) if (!alive.has(id)) this.dropTower(id);
   }
@@ -528,16 +753,23 @@ export class View {
       if (e.dead || n >= MAX_ENEMIES) continue;
       counts.set(e.type, n + 1);
       const def = ENEMIES[e.type];
-      const phase = this.time * (e.bash ? 9 : def.speed * 2.6) + e.id * 1.7;
-      const hop = e.freeze > 0 ? 0 : Math.abs(Math.sin(phase)) * 0.16 * def.size;
+      const phase = this.march * (e.bash ? 9 : def.speed * 2.6) + e.id * 1.7;
+      const stride = e.freeze > 0 || this.reduced.matches ? 0 : Math.sin(phase);
+      const hop = Math.abs(stride) * (e.type === 'runner' ? 0.14 : 0.055) * def.size;
       // Enemies at a gate lunge at it.
-      const lunge = e.bash && e.freeze <= 0 ? Math.max(0, Math.sin(phase)) * 0.5 : 0;
-      E_POS.set(e.x + Math.sin(e.heading) * lunge, 0.05 + hop, e.z + Math.cos(e.heading) * lunge);
-      E_ROT.setFromAxisAngle(UP, e.heading + (e.freeze > 0 ? 0 : Math.sin(phase) * 0.12));
+      const lunge = e.bash ? Math.pow(Math.max(0, stride), 3) * 0.55 : 0;
+      E_POS.set(e.x + Math.sin(e.heading) * lunge, roadY(e.x,e.z)+0.08 + hop, e.z + Math.cos(e.heading) * lunge);
+      E_ROT.setFromAxisAngle(UP, e.heading + stride * 0.1);
+      E_ROT.multiply(LEAN.setFromAxisAngle(ROLL, stride * (e.type === 'brute' ? 0.13 : 0.065)));
       E_SCALE.setScalar(def.size * 1.25);
       const mesh = this.hordes.get(e.type)!;
+      mesh.geometry.attributes.stride.setX(n, stride);
       mesh.setMatrixAt(n, MTX.compose(E_POS, E_ROT, E_SCALE));
-      COL.setHex(def.color);
+      COL.setScalar(0);
+      if(sim.realm&&e.type==='boss'&&sim.wave%10===0){
+        COL.setHex([0xff6b27,0x53cfff,0x3974e1,0x74cd68,0xffcc40,0xac85ff,0x6ceada,0xf74dac,0xff3734,0xffbf52][sim.wave/10-1]);
+        COL.multiplyScalar(.26+.08*Math.sin(this.march*2));
+      }
       if (e.flash > 0) COL.lerp(WHITE, 0.55);
       else {
         if (e.freeze > 0) COL.lerp(ICE, 0.85);
@@ -547,6 +779,7 @@ export class View {
       mesh.setColorAt(n, COL);
     }
     for (const [type, mesh] of this.hordes) {
+      mesh.geometry.attributes.stride.needsUpdate = true;
       mesh.count = counts.get(type) ?? 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -561,9 +794,9 @@ export class View {
       if (n[s.kind] >= pool.instanceMatrix.count) continue;
       const total = Math.hypot(s.tx - s.sx, s.tz - s.sz) || 1;
       const p = Math.min(1, Math.hypot(s.x - s.sx, s.z - s.sz) / total);
-      const start = s.sx === s.from.x && s.sz === s.from.z ? (this.towers.get(s.from.id)?.model.muzzle ?? 2.5) : 0.8;
+      const start = s.sx === s.from.x && s.sz === s.from.z ? (this.towers.get(s.from.id)?.model.muzzle ?? groundY(s.sx,s.sz)+2.5) : roadY(s.sx,s.sz)+0.8;
       const arc = s.kind === 'ball' ? total * 0.28 : 0;
-      E_POS.set(s.x, start + (0.8 - start) * p + Math.sin(p * Math.PI) * arc, s.z);
+      E_POS.set(s.x, start + (roadY(s.tx,s.tz)+0.8 - start) * p + Math.sin(p * Math.PI) * arc, s.z);
       E_ROT.setFromAxisAngle(UP, Math.atan2(s.tx - s.x, s.tz - s.z));
       E_SCALE.setScalar(1);
       pool.setMatrixAt(n[s.kind]++, MTX.compose(E_POS, E_ROT, E_SCALE));
@@ -611,34 +844,62 @@ export class View {
     this.bolts.instanceMatrix.needsUpdate = true;
   }
 
+  construction: {sites: number[]; ok: boolean; label: string} | null=null;
+
   private drawOverlay(sim: Sim, dt: number, hl: Highlight): void {
     const c = this.overlay;
     c.clearRect(0, 0, innerWidth, innerHeight);
+    const build=this.construction;
+    if(build?.sites.length){
+      c.save();
+      c.fillStyle=build.ok?'#4afbbd64':'#ff6f546e';
+      c.strokeStyle=build.ok?'#b2ffdd':'#ff896f';
+      c.lineWidth=2;
+      for(const i of build.sites){
+        const s=SITES[i];
+        c.beginPath();
+        for(const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+          const p=this.project(s.x+dx*1.36,.11,s.z+dz*1.36);
+          c.lineTo(p.x,p.y);
+        }
+        c.closePath();c.fill();c.stroke();
+      }
+      if(build.label){
+        const s=SITES[build.sites.at(-1)!],p=this.project(s.x,2.5,s.z);
+        c.font='400 16px "Lilita One", sans-serif';c.textAlign='center';
+        const w=c.measureText(build.label).width+22;
+        p.x=Math.max(w/2+6,Math.min(innerWidth-w/2-6,p.x));
+        c.fillStyle=palette.ink;c.beginPath();c.roundRect(p.x-w/2,p.y-19,w,28,8);c.fill();
+        c.fillStyle=build.ok?'#fff7dc':'#ffbe9f';c.fillText(build.label,p.x,p.y);
+      }
+      c.restore();
+    }
     sim.gates.forEach((g, i) => {
+      if(survey||sim.realm&&!sim.realm.gates[i])return;
       const full = sim.gateHp(g) / sim.gateMax(g);
       const lit = samePick({ kind: 'gate', i }, hl.hover) || samePick({ kind: 'gate', i }, hl.selected);
       if (full >= 1 && !lit) return;
       const p = this.project(g.x, 5.4, g.z);
-      c.fillStyle = 'rgba(12,14,18,.85)';
+      c.fillStyle = palette.ink;
       c.fillRect(p.x - 36, p.y - 2, 72, 10);
-      c.fillStyle = full > 0.5 ? '#7fcf8e' : full > 0.25 ? '#f0b04c' : '#f0604c';
+      c.fillStyle = full > 0.5 ? palette.keep : full > 0.25 ? '#f0b04c' : palette.coral;
       c.fillRect(p.x - 34, p.y, 68 * full, 6);
     });
     for (const e of sim.enemies) {
       if (e.dead || (e.hp >= e.maxHp && e.type !== 'boss')) continue;
       const size = ENEMIES[e.type].size;
-      const p = this.project(e.x, size * 2.3 + 0.4, e.z);
+      const p = this.project(e.x, size * (e.type === 'boss' ? 2.75 : 2.45) + 0.4, e.z);
       if (p.x < -50 || p.y < -50 || p.x > innerWidth + 50 || p.y > innerHeight + 50) continue;
       const w = e.type === 'boss' ? 84 : 16 + size * 12, h = e.type === 'boss' ? 8 : 4;
-      c.fillStyle = 'rgba(12,14,18,.8)';
+      c.fillStyle = palette.ink;
       c.fillRect(p.x - w / 2 - 1, p.y - 1, w + 2, h + 2);
-      c.fillStyle = e.chill > 0 ? '#8fdcf2' : '#f0604c';
+      c.fillStyle = e.chill > 0 ? '#8fdcf2' : palette.coral;
       c.fillRect(p.x - w / 2, p.y, w * Math.max(0, e.hp / e.maxHp), h);
     }
     c.textAlign = 'center';
-    c.font = '700 15px Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif';
+    c.font = '400 18px "Lilita One", sans-serif';
     c.lineWidth = 3;
-    c.strokeStyle = 'rgba(12,14,18,.75)';
+    c.strokeStyle = palette.ink;
     this.floaters = this.floaters.filter(f => (f.t += dt) < 0.9);
     for (const f of this.floaters) {
       const p = this.project(f.x, f.y + f.t * 1.8, f.z);
@@ -652,8 +913,10 @@ export class View {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const CORNER_HIT = new THREE.CylinderGeometry(0.5, 0.5, 1, 12).translate(0, 0.5, 0);
 const HIT_GEO = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
 const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
+const LEAN = new THREE.Quaternion(), ROLL = new THREE.Vector3(0, 0, 1);
 const WHITE = new THREE.Color(0xffffff);
 const ICE = new THREE.Color(0x9fe6fb);
 const FIRE = new THREE.Color(0xffb02e);

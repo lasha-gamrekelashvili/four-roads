@@ -5,21 +5,47 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Four Roads</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%233fb3c8' d='M4 21V4h4v3h3V4h2v3h3V4h4v17z'/></svg>" />
+    <!-- Critical styles belong here so no empty HUD can flash before the game bundle arrives. -->
     <style>
-      html { background: #232b2a; }
-      #loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; color: #e9e4d6; font: 600 18px system-ui, sans-serif; }
+      html,body { margin:0; background:#25cdd2 }
+      body.starting > :not(#loading) {visibility:hidden}
+      #loading {
+        position:fixed; inset:0; z-index:100; overflow:hidden;
+        color:#164258; background:linear-gradient(#9edaff 27%,#55d6dd 38%,#13ced1);
+        font:400 clamp(22px,3.4vh,36px)/1.2 'Lilita One',system-ui,sans-serif;
+        transition:opacity .28s ease;
+      }
+      #loading img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 28%}
+      #loading section {position:absolute;left:50%;bottom:12%;transform:translateX(-50%);width:min(74vw,410px);text-align:center}
+      #loading p {margin:0 0 .55em;text-shadow:0 1px 0 #bdfffc}
+      #loading .channel {height:13px;overflow:hidden;padding:3px;background:#224959;border:3px solid #fff9eb;border-radius:20px;box-shadow:0 3px #337782}
+      #loading .channel,#loading i {box-sizing:content-box}
+      #loading i {display:block;width:var(--loaded,0%);height:100%;background:linear-gradient(#ffe598,#ff9757);border-radius:inherit;transition:width .17s ease-out}
+      #loading a {font:bold 16px system-ui;color:#164258;background:#fff9eb;border-radius:12px;padding:8px 20px}
+      body:not(.starting) #loading {opacity:0;pointer-events:none}
+      @media(min-aspect-ratio:2/1){#loading img {object-position:50% 45%} #loading section{bottom:6%}}
+      @media(prefers-reduced-motion:reduce){#loading,#loading i{transition:none}}
     </style>
+    <link rel="preload" as="image" href="/src/assets/arrival.webp" fetchpriority="high">
+    <link rel="preload" as="image" href="/src/assets/island.webp">
   </head>
-  <body>
-    <p id="loading" role="status">Loading Four Roads…</p>
+  <body class="starting">
+    <div id="loading">
+      <img src="/src/assets/arrival.webp" alt="" fetchpriority="high">
+      <section>
+        <p role="status" id="load-status">Sailing to Four Roads&hellip;</p>
+        <div class="channel" role="progressbar" aria-label="Loading Four Roads"><i></i></div>
+        <a href="" hidden>Try again</a>
+      </section>
+    </div>
     <canvas id="world"></canvas>
     <canvas id="overlay"></canvas>
     <div id="edges"></div>
 
     <div id="hud">
       <section id="stats" class="panel ui">
-        <div><small>Keep</small><b id="hp"></b><span class="bar"><i id="hpbar"></i></span></div>
-        <div><small>Gold</small><b id="gold"></b></div>
+        <div><small><svg aria-hidden="true" viewBox="0 0 28 28"><path fill="#c4acaa" d="M4 9h20v17H4z"/><path fill="#fff5d8" d="M3 3h5v4h4V3h4v4h4V3h5v9H3zM6 12h14v13H6z"/><path fill="#95523e" d="M10 26v-6a4 4 0 0 1 8 0v6"/><path fill="#da8160" d="M10 26v-6a4 4 0 0 1 4-4v10"/></svg>Keep</small><b id="hp"></b><span class="bar"><i id="hpbar"></i></span></div>
+        <div><small><svg aria-hidden="true" viewBox="0 0 28 28"><path fill="#c67621" d="M14 1 26 8v13l-12 6L2 21V8z"/><path fill="#ffcd4f" d="m14 1 12 7-1 10-11 6L3 18 2 8z"/><path fill="#fff09a" d="m14 1 12 7-12 6L2 8z"/><path fill="#e79529" d="m14 6 6 6-6 7-6-7z"/></svg>Gold</small><b id="gold"></b></div>
         <div><small>Gates</small><span id="gates"></span></div>
         <button id="repair" hidden></button>
       </section>
@@ -39,16 +65,47 @@
     <nav id="controls" class="ui">
       <button id="pause"></button>
       <button id="speed"></button>
+      <button id="sound" aria-pressed="true">Sound on</button>
       <button id="full">Full screen</button>
     </nav>
 
-    <canvas id="mini" class="ui" width="480" height="336" aria-label="Minimap. Click to move the view."></canvas>
+    <div id="map-panel" class="ui">
+      <nav id="camera-controls" aria-label="Camera direction">
+        <button id="turn-left" aria-keyshortcuts="Q" aria-label="Turn camera left" title="Turn left (Q)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v7h7M4 11a8.3 8.3 0 1 1 2 7"/></svg>
+          <span>Q</span>
+        </button>
+        <button id="compass" aria-label="Reset camera direction" title="Reset camera direction">
+          <svg aria-hidden="true" viewBox="-32 -32 64 64">
+            <circle r="31" fill="#164258"/>
+            <circle r="28" fill="#20596a" stroke="#78bbb3" stroke-width="1"/>
+            <path d="M-18 -18l3 3m30 30 3 3m-36 0 3-3m30-30 3-3" stroke="#9cd8cc" stroke-width="1.6"/>
+            <g fill="#fff9ec" text-anchor="middle">
+              <text y="-17" fill="#ffd48c">N</text><text x="21.5" y="4">E</text>
+              <text y="25">S</text><text x="-21.5" y="4">W</text>
+            </g>
+            <g id="needle">
+              <path d="M0-17 6 0 0 15 -6 0Z" fill="#fff1cc" stroke="#123f51" stroke-width="2"/>
+              <path d="M0-17 6 0H-6Z" fill="#ff7849"/>
+              <path d="M0-17V0H-6Z" fill="#ffad65"/>
+              <path d="M0 15V0H6Z" fill="#a1d2cf"/>
+              <circle r="3.5" fill="#ffce73" stroke="#164258" stroke-width="1.5"/>
+            </g>
+          </svg>
+        </button>
+        <button id="turn-right" aria-keyshortcuts="E" aria-label="Turn camera right" title="Turn right (E)">
+          <span>E</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 4v7h-7m7 0a8.3 8.3 0 1 0-2 7"/></svg>
+        </button>
+      </nav>
+      <canvas id="mini" width="588" height="348" aria-label="Minimap. North is up. Click to move the view."></canvas>
+    </div>
     <ul id="perks" class="ui"></ul>
     <div id="pop" class="panel ui" hidden></div>
 
     <section id="draft" hidden>
       <div class="inner ui">
-        <h2>Choose an upgrade</h2>
+        <small id="cleared"></small><h2>Choose an upgrade</h2>
         <div id="cards"></div>
         <div class="next panel"><small>Next wave</small><ul id="draftnext"></ul></div>
       </div>
@@ -56,6 +113,6 @@
 
     <div id="toast" role="status"></div>
     <div id="modal" class="ui" hidden></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

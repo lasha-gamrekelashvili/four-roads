@@ -1,0 +1,546 @@
+/* The campaign uses the same ivory, enamel and coral as the castle HUD. */
+.title #modal footer .classic {
+  background: linear-gradient(#2e9998, #167577);
+  color: white;
+}
+.title #modal footer #guide {
+  font-size: clamp(16px, 2.45vh, 26px);
+  padding: 0.47em;
+}
+.title #modal footer:has(> :nth-child(5)) {
+  gap: clamp(9px, 1.6vh, 16px);
+}
+.title #modal footer .main {
+  font-size: clamp(19px, min(2.28vw, 4vh), 40px);
+}
+.folio {
+  margin: auto;
+  padding: 0;
+  border: 5px solid #fff9ec;
+  color: var(--ink);
+  border-radius: 24px;
+  background: #fffbef;
+  box-shadow:
+    0 6px #bba7a0,
+    0 9px #164258,
+    0 22px 70px #072c4780;
+  width: min(536px, 94vw);
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+}
+.folio::backdrop {
+  background: #113e54a3;
+  backdrop-filter: blur(5px);
+}
+.folio header {
+  position: relative;
+  padding: 28px 22px 20px;
+  color: white;
+  background:
+    linear-gradient(90deg, #084556ee, #1762729c 64%, #122b4a10),
+    url('./assets/island.webp') right 53% / cover;
+}
+.folio h1 {
+  font-size: 36px;
+  margin: 0.15em 0;
+  text-shadow: 0 3px #103a50;
+}
+.folio header p {
+  font-size: 14px;
+  max-width: 32ch;
+}
+.folio header small {
+  color: #ffdf93;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+}
+.folio .close {
+  position: absolute;
+  right: 15px;
+  top: 14px;
+  border-radius: 50%;
+  font-size: 23px;
+  padding: 0;
+  width: 34px;
+  height: 34px;
+}
+.folio section {
+  display: grid;
+  gap: 12px 18px;
+  padding: 20px 23px 24px;
+}
+#charter section {
+  grid-template-columns: 1fr 1fr;
+}
+#charter label {
+  display: grid;
+  gap: 4px;
+  font-weight: 900;
+  font-size: 13px;
+  min-width: 0;
+}
+#charter input,
+#charter select {
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+  font: 800 15px var(--body);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+#charter input:focus,
+#charter select:focus {
+  outline: 2px solid var(--teal);
+}
+#charter button.main,
+#bonus {
+  grid-column: 1/-1;
+}
+#charter button.main {
+  font-size: 21px;
+  padding: 11px;
+}
+#roll {
+  font-size: 19px;
+  color: var(--teal);
+  padding: 0 10px;
+}
+#bonus {
+  padding: 10px;
+  background: #def3e6;
+  border-radius: 9px;
+  font-size: 14px;
+}
+#saves button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: normal;
+  gap: 8px;
+}
+#realm-ui .pair,
+.folio .pair,
+#atlas > div,
+.gaterow {
+  display: flex;
+  gap: 7px;
+}
+#realm-ui .panel {
+  position: fixed;
+  padding: 13px;
+}
+#realm-ui h2 {
+  font-size: 25px;
+  overflow-wrap: anywhere;
+}
+#realm-ui p {
+  font-size: 14px;
+  line-height: 1.32;
+  color: var(--soft);
+  margin: 7px 0;
+}
+#realm-ui button {
+  font-size: 14px;
+}
+#atlas {
+  top: 22px;
+  left: 22px;
+  max-width: calc(100vw - 44px);
+}
+#atlas small,
+#claim > small,
+#rank {
+  color: var(--teal);
+  font-weight: 950;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  overflow-wrap: anywhere;
+}
+#atlas p {
+  text-transform: capitalize;
+  margin: 2px 0 10px;
+}
+#claim {
+  left: 22px;
+  bottom: 24px;
+  width: 285px;
+}
+#claim button.main {
+  font-size: 20px;
+  width: 100%;
+  padding: 9px;
+}
+#claim strong {
+  font-size: 14px;
+}
+#claim h2 {
+  margin: 3px 0 8px;
+}
+#claim p {
+  font-size: 13px;
+}
+.ratings {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 11px;
+  align-items: center;
+  font-size: 13px;
+}
+.ratings i {
+  background: #e5dccd;
+  height: 8px;
+  border-radius: 10px;
+}
+.ratings b {
+  display: block;
+  border-radius: 10px;
+  background: linear-gradient(to bottom, #47bda7, #249783);
+  height: 100%;
+}
+.compass-help {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  border-radius: 30px;
+  padding: 7px 14px;
+  background: #124354d9;
+  color: #fff9ec;
+  font-size: 13px;
+}
+body.survey :is(#hud, #map-panel, #edges, #perks, #pop, #controls) {
+  display: none;
+}
+#realm-ui #purse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 10px 9px 15px;
+}
+#purse > span {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 5px;
+  align-items: center;
+}
+#purse b {
+  font: 400 18px/1.08 var(--display);
+}
+#purse small {
+  font: 850 11px var(--body);
+}
+#purse svg {
+  width: 23px;
+  grid-row: span 2;
+  filter: drop-shadow(0 2px #57331e26);
+}
+#realm-ui #city-open {
+  font-size: 18px;
+  padding: 9px 13px;
+}
+.kingdom #perks {
+  bottom: 98px;
+  max-height: 95px;
+  overflow-y: auto;
+}
+.kingdom #pop {
+  z-index: 4;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+.kingdom #draft,
+.kingdom #modal {
+  z-index: 12;
+}
+.kingdom #toast {
+  z-index: 15;
+}
+.kingdom:has(#draft:not([hidden]), #modal:not([hidden])) #realm-ui {
+  display: none;
+}
+#realm-ui #council {
+  right: 22px;
+  top: 87px;
+  width: min(423px, 94vw);
+  max-height: calc(100dvh - 191px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 15px;
+}
+#council header,
+#council footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#council header > button,
+#notice button {
+  font-size: 20px;
+  padding: 1px 8px;
+  border-radius: 50%;
+}
+#council header > div {
+  min-width: 0;
+}
+#council footer {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+#council nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+#council nav button {
+  font: 400 15px var(--display);
+  box-shadow: none;
+  padding: 6px;
+  color: var(--teal);
+  background: #e4f2e8;
+  border: 0;
+}
+#council nav .on {
+  background: var(--teal);
+  color: white;
+}
+#ledger {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 5px 5px 0;
+}
+#ledger .ledger {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+#ledger .ledger > div {
+  flex: 1;
+}
+#ledger .ledger:last-child {
+  border-bottom: 0;
+}
+#ledger strong {
+  font: 400 17px var(--display);
+  display: block;
+}
+#ledger small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+#ledger button {
+  color: var(--teal);
+  padding: 6px 9px;
+}
+#ledger .event {
+  display: grid;
+  gap: 6px;
+  background: #f6e6c9;
+  padding: 11px;
+  border-radius: 12px;
+}
+#ledger .event button {
+  white-space: normal;
+}
+#ledger .gaterow {
+  margin: 7px 0;
+  flex-wrap: wrap;
+}
+#notice,
+#field {
+  bottom: 102px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(490px, 80vw);
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+#field button {
+  background: var(--teal);
+  color: white;
+}
+#notice {
+  pointer-events: none;
+}
+#notice button {
+  pointer-events: auto;
+}
+.no-save #council footer small {
+  font-size: 0;
+}
+.no-save #council footer small:after {
+  content: 'Local storage unavailable';
+  font-size: 14px;
+  color: #bc3030;
+}
+@media (max-width: 970px) {
+  #realm-ui #purse {
+    gap: 9px;
+  }
+  #purse svg {
+    display: none;
+  }
+  #purse > span {
+    grid-template-columns: 1fr;
+  }
+  .kingdom #perks {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .kingdom #controls {
+    right: 10px;
+    bottom: 10px;
+  }
+  .kingdom #map-panel {
+    bottom: 10px;
+  }
+  #realm-ui #purse {
+    bottom: 87px;
+    left: auto;
+    right: 10px;
+    transform: none;
+    padding: 6px 8px;
+  }
+  #realm-ui #council {
+    top: auto;
+    right: 3vw;
+    bottom: 154px;
+    max-height: calc(100dvh - 170px);
+  }
+  #notice,
+  #field {
+    max-width: 65vw;
+    bottom: 155px;
+    right: 10px;
+    left: auto;
+    transform: none;
+  }
+  .compass-help {
+    display: none;
+  }
+  #atlas {
+    left: 12px;
+    top: 12px;
+  }
+  #claim {
+    bottom: 12px;
+    left: 12px;
+  }
+}
+@media (max-width: 550px) {
+  #realm-ui #purse {
+    bottom: 181px;
+    left: 10px;
+    gap: 10px;
+  }
+  #realm-ui #city-open {
+    font-size: 16px;
+    padding: 7px;
+  }
+  #purse b {
+    font-size: 15px;
+  }
+  #realm-ui #council {
+    bottom: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  #notice,
+  #field {
+    bottom: 244px;
+    max-width: calc(100vw - 20px);
+  }
+  #charter section {
+    padding: 14px;
+    gap: 9px;
+  }
+  .folio header {
+    padding: 14px;
+  }
+  .folio h1 {
+    font-size: 27px;
+  }
+  .title #modal footer .main {
+    font-size: 19px;
+  }
+}
+@media (max-height: 550px) {
+  #claim {
+    bottom: 10px;
+    right: 10px;
+    left: auto;
+    width: 225px;
+  }
+  #claim h2,
+  #atlas h2 {
+    font-size: 19px;
+  }
+  #claim p {
+    font-size: 11px;
+  }
+  #atlas {
+    left: 9px;
+    top: 9px;
+  }
+  .compass-help {
+    display: none;
+  }
+  #realm-ui #council {
+    top: 10px;
+    max-height: calc(100dvh - 23px);
+    bottom: auto;
+  }
+}
+
+#saves button:first-child {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#saves button:last-child {
+  color: #98372a;
+  font-size: 14px;
+}
+#saves small {
+  font-size: 12px;
+  flex-shrink: 0;
+  text-align: right;
+  color: var(--soft);
+}
+@media (max-aspect-ratio: 1) and (min-height: 580px) {
+  .title #modal footer .main {
+    font-size: clamp(21px, 3.35vh, 34px);
+  }
+}
+@media (max-height: 700px) and (min-width: 551px) {
+  .folio header {
+    padding: 15px 20px;
+  }
+  .folio section {
+    padding: 14px 18px 16px;
+    gap: 8px 16px;
+  }
+  .folio h1 {
+    font-size: 29px;
+  }
+  #charter select,
+  #charter input {
+    padding: 5px 7px;
+  }
+}
