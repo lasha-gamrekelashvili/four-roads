@@ -1,3 +1,4 @@
+import { gatePlotAt } from './gate-plots.ts';
 import { portrait } from './portraits.ts';
 import { mark,coin, amount } from './marks.ts';
 import { openGuide, type Topic } from './guide.ts';
@@ -47,6 +48,7 @@ export class Ui {
   private sim!: Sim;
   private popKey = '';
   villageMenu = false;
+  gateAction?: (lane: number, move?: boolean) => void;
   placeVillage?: (site: number, kind: number) => void;
   landmark?: (site: number) => void;
   expand?: (site: number) => void;
@@ -125,7 +127,7 @@ export class Ui {
       const bar = document.createElement('button');
       bar.innerHTML = `<span>${lane.name[0]}</span><i><em></em></i>`;
       bar.onclick = () => {
-        if(this.sim.realm&&!this.sim.realm.gates[i]){document.getElementById('city-open')?.click();document.getElementById('tab-1')?.click();return}
+        if (this.sim.realm) { this.gateAction?.(i); return; }
         this.view.lookAt(this.sim.gates[i].x, this.sim.gates[i].z);
         this.select({ kind: 'gate', i });
       };
@@ -168,6 +170,7 @@ export class Ui {
   // ---------------------------------------------------------------- actions
 
   select(p: Pick | null): void {
+    if (p?.kind === 'road') p = null;
     if (p && (innerWidth <= 600 || (innerHeight <= 550 && innerWidth <= 1000))) {
       // Keep the selected spot in the exposed part of the map beside the touch sheet.
       const at = p.kind === 'site' ? SITES[p.i] : this.sim.gates[p.i];
@@ -256,6 +259,7 @@ export class Ui {
     const gate = this.gate;
     if (gate) {
       if (g.gatesLocked) this.toast('Gates can be changed between waves');
+      else if (act === 'move-gate') this.gateAction?.(gate.lane, true);
       else if (act === 'upgrade' && gate.level < MAX_LEVEL) { if (g.upgradeGate(gate)) this.toast(GATE_NAMES[gate.level-1]+' built'); else poor(); }
       else if (act === 'repair' && !g.repair(gate)) poor();
       else if (act === 'fit' && gate.fitting !== id) { if (g.fitGate(gate,id as FittingId)) this.toast(FITTINGS[id as FittingId].name+' fitted'); else poor(); }
@@ -446,7 +450,10 @@ export class Ui {
         <span class="fitting ${f}">${mark(f==="ward"?"frost":f)}</span><span class="what"><b>${FITTINGS[f].name}</b><small>${FITTINGS[f].blurb}</small></span>
         <span class="cost">${on ? 'Fitted' : cost}</span><kbd>${i + 1}</kbd></button>`;
     }).join('');
-    return `<header>${portrait('gate',gate.level)}<h2>${LANES[gate.lane].name} gate <small>${GATE_NAMES[gate.level - 1]}</small></h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>
+    const move = g.realm && !g.gatesLocked
+      ? `<button data-act="move-gate" aria-label="Move gate" title="Move for free on this road. Health and upgrades stay the same.">${mark('pin')} Move</button>`
+      : '';
+    return `<header>${portrait('gate',gate.level)}<h2>${LANES[gate.lane].name} gate <small>${GATE_NAMES[gate.level - 1]}</small></h2>${move}<button class="x" data-act="close" aria-label="Close">&times;</button></header>
       <table><thead><tr><td></td><td>Now</td><td>${next ? `Level ${gate.level + 1}` : ''}</td></tr></thead>
         <tbody><tr><th>Health</th><td>${state}</td><td>${next}</td></tr></tbody></table>
       <p class="hint">${gate.fitting ? 'Swap the fitting' : 'Add one fitting'}</p>${rows}
@@ -690,7 +697,7 @@ export class Ui {
     }
     c.lineJoin = 'round';
     LANES.forEach((l, i) => {
-      c.strokeStyle = g.plan.lanes.includes(i) ? '#ee7545' : winter ? '#f0f6ff' : '#fff0cb';
+      c.strokeStyle = this.view.gatePlan?.lane === i ? '#18ddc2' : g.plan.lanes.includes(i) ? '#ee7545' : winter ? '#f0f6ff' : '#fff0cb';
       c.lineWidth = 3 * k;
       c.beginPath();
       l.pts.forEach(([x, z], j) => (j ? c.lineTo(px(x), py(z)) : c.moveTo(px(x), py(z))));
@@ -721,8 +728,10 @@ export class Ui {
       if(g.realm&&!g.realm.gates[gate.lane])continue;
       const full = g.gateHp(gate) / g.gateMax(gate);
       c.fillStyle = full > 0.5 ? palette.teal : full > 0 ? '#f0b04c' : '#1b1e22';
-      const wide = gate.lane%2===0;
-      c.fillRect(px(gate.x - (wide ? 2.4 : 1.2)), py(gate.z - (wide ? 1.2 : 2.4)), (wide ? 4.8 : 2.4) * k, (wide ? 2.4 : 4.8) * k);
+      const wide = Math.abs(Math.cos(gatePlotAt(gate.x,gate.z)?.turn ?? gate.lane * Math.PI / 2)) > .5;
+      const span = gate.compact ? 1.6 : 2.4;
+      const w = wide ? span : 1.2, h = wide ? 1.2 : span;
+      c.fillRect(px(gate.x - w), py(gate.z - h), 2*w*k, 2*h*k);
     }
     for (const t of g.towers) {
       c.fillStyle = hex(TOWERS[t.type].color);
@@ -805,7 +814,7 @@ export class Ui {
       <section>
         <p>Protect your keep for 10 waves in Classic or settle an island and survive 100 waves in Kingdom.</p>
         <div class="lesson">${portrait('arrow')}<div><b>Build towers</b><p>Select grass or a wall. Preview a tower and its range, then press Build to spend gold. Wall towers reach farther.</p></div></div>
-        <div class="lesson">${portrait('gate')}<div><b>Defend a road</b><p>Check the wave bar for incoming enemies. In Kingdom, open Build and select a road to add a gate. Select the gate to repair or upgrade it.</p></div></div>
+        <div class="lesson">${portrait('gate')}<div><b>Defend a road</b><p>Check the wave bar for incoming enemies. In Kingdom, tap a road tile to build or move one gate per side. Select a gate to repair or upgrade it.</p></div></div>
         <div class="lesson">${portrait('craft')}<div><b>Grow a settlement</b><p>Tap land and choose Village. Extend your paths toward purple diamonds. Build within two tiles to restore a landmark and collect its reward.</p></div></div>
         <div class="lesson">${portrait('ship')}<div><b>Earn gold</b><p>Defeat enemies, finish waves or build mines. At Harbor, send 50 timber to Oakwood for 120 gold. Tap your gold to see income.</p></div></div>
         <p class="touch-guide"><b>Camera</b> · Drag to rotate. Pan with two fingers and pinch to zoom. Tap the minimap to travel or the compass to reset the angle.</p>

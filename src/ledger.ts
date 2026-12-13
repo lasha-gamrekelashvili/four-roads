@@ -1,3 +1,4 @@
+import { gateCost } from './gate-plots.ts';
 import { escapeText } from './voyage.ts';
 import type { Sim } from './sim.ts';
 import { LANES } from './map.ts';
@@ -60,11 +61,11 @@ function harbor(g: Sim) {
   return banner + offers + note('One ship, one route at a time. Study Navigation to shorten every trip.');
 }
 
-export function councilPage(g: Sim, tab: number, distance: number) {
+export function councilPage(g: Sim, tab: number) {
   const r = g.realm!,
     ok = g.phase === 'build';
   const canPay = (bill: number[]) => bill.every((n, i) => r.stock[i] >= n);
-  const bill = (values: number[], income = false) =>
+  const bill = (values: readonly number[], income = false) =>
     '<span class="bill">' + values.map((n, i) => (n ? amount(i, n, !income && r.stock[i] < n) : '')).join('') + '</span>';
   const settlers = () =>
     row(
@@ -115,18 +116,14 @@ export function councilPage(g: Sim, tab: number, distance: number) {
     html += row(
       portrait('gate'),
       'Gatehouse',
-      'Choose a distance, then a road. Coral marks incoming enemies. Keep both sides clear.' + bill([22, 10]),
+      'Tap a road tile to place one gate per side. Narrow spots use an arch. Coral marks incoming enemies.' + bill(gateCost),
     );
-    html +=
-      '<div class="pair">' +
-      [9, 12].map((d) => button('distance', d / 3 + ' tiles' + (distance === d ? ' ✓' : ''), d, !ok)).join('') +
-      '</div>';
+
     html +=
       '<div class="gaterow">' +
       LANES.map((l, i) => {
-        const built = r.gates[i],
-          blocked = r.gateBlocked(g, i, distance);
-        const sub = built ? 'View' : blocked ? 'Blocked' : 'Build';
+        const built = r.gates[i];
+        const sub = built ? 'View' : 'Place';
         return button(
           'gate',
           (g.plan.lanes.includes(i) ? '<i class="active-road" title="Incoming road"></i>' : '') +
@@ -135,7 +132,7 @@ export function councilPage(g: Sim, tab: number, distance: number) {
             sub +
             '</small>',
           i,
-          !built && (!ok || blocked || !canPay([22, 10])),
+          !built && !ok,
         );
       }).join('') +
       '</div>';
@@ -164,7 +161,7 @@ export function councilPage(g: Sim, tab: number, distance: number) {
     html += row(
       mark('remove'),
       'Dismantle',
-      'Recover half the base materials. Gates stay in place.',
+      'Recover half the base materials. Select a gate to move it.',
       button('place', 'Remove', crafts.length, !ok),
     );
   } else if (tab === 2) {

@@ -1,7 +1,7 @@
 import { mark } from './marks.ts';
 import { portrait } from './portraits.ts';
 import { realmName, seed, campaign, founded, expedition, terrain, size } from './world.ts';
-import { SITES } from './map.ts';
+import { gatePlotAt } from './gate-plots.ts';
 import type { Sim } from './sim.ts';
 import { winter } from './season.ts';
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -73,11 +73,10 @@ export function restoreGame(g: Sim) {
       for (let i = 0; i < 4; i++)
         if (save.data.realm?.gates[i]) {
           const gate = save.data.gates[i];
+          if (gate.compact !== undefined) continue;
+          const slots = gatePlotAt(gate.x, gate.z)?.wings;
           for (const building of save.data.realm.buildings) {
-            if (building.kind !== 6) continue;
-            const tile = SITES[building.site];
-            if (Math.hypot(tile.x - gate.x, tile.z - gate.z) === 3 && (i % 2 === 0 ? tile.z === gate.z : tile.x === gate.x))
-              building.kind = 7;
+            if (building.kind === 6 && slots?.includes(building.site)) building.kind = 7;
           }
         }
       g.restore(save.data);

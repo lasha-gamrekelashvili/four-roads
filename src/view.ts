@@ -1,3 +1,4 @@
+import { gatePlotAt, lanePlots, type GatePlot } from './gate-plots.ts';
 import {REACH} from './realm.ts';
 import { portraitRenderer } from './portraits.ts';
 import { fingerOffset, type Pair } from './touch.ts';
@@ -47,8 +48,8 @@ interface Boom { mesh: THREE.Mesh; t: number; life: number; r: number }
 interface Zap { pts: THREE.Vector3[]; t: number }
 interface Floater { x: number; y: number; z: number; text: string; color: string; t: number }
 
-/** Something on the map you can click: a building site or a gate. */
-export interface Pick { kind: 'site' | 'gate'; i: number }
+/** Something on the map you can click: a building site, a gate or a road tile. */
+export interface Pick { kind: 'site' | 'gate' | 'road'; i: number }
 
 export const samePick = (a: Pick | null, b: Pick | null): boolean => a?.kind === b?.kind && a?.i === b?.i;
 
@@ -110,6 +111,7 @@ export class View {
   private ice: THREE.InstancedMesh;
   private bolts: THREE.InstancedMesh;
   private groundMeshes: THREE.Mesh[] = [];
+  private roadHits: THREE.Mesh[] = [];
   private coast = coastLife();
   private village = founded?new Village():null;
   readonly marker = survey?new SurveyMarker(eastLimit,southLimit):null;
@@ -217,7 +219,12 @@ export class View {
       road.position.y = 0.03;
       road.receiveShadow = true;
       this.roads.push(m);
-      if(!survey){this.scene.add(road); this.groundMeshes.push(road);}
+      if (!survey) {
+        this.scene.add(road);
+        // Hit the timber deck at the crossing height, not the stream bed.
+        this.roadHits[i] = founded ? new THREE.Mesh(laneSurface(i, true), m) : road;
+        this.groundMeshes.push(this.roadHits[i]);
+      }
 
       const [ex, ez] = lane.pts[0];
       const portal = gateway(i);
@@ -402,24 +409,40 @@ export class View {
       this.sections.set(i, { root, stone });
     });
     sim.gates.forEach((g, i) => {
-      if(sim.realm){
-        if(!sim.realm.gates[i])return;
-        if(!this.gateHits[i])this.gateHits[i]=this.addHit({kind:'gate',i},g.x,g.z,i%2?3:9,4.6,i%2?9:3);
+      if (sim.realm && !sim.realm.gates[i]) return;
+      const turn = gatePlotAt(g.x, g.z)?.turn ?? Math.atan2(g.x - centerX, g.z - centerZ);
+      const y = roadY(g.x, g.z);
+      if (sim.realm) {
+        const hit = (this.gateHits[i] ??= this.addHit({ kind: 'gate', i }, g.x, g.z, TILE, 4.6, TILE));
+        if (hit.userData.distance !== g.d) {
+          hit.userData.distance = g.d;
+          hit.position.set(g.x, y, g.z);
+          hit.scale.set(g.compact ? TILE : TILE * 3, 4.6, g.compact ? 1.55 : TILE);
+          hit.rotation.y = turn;
+          this.glow.placeGate(i, g.x, y, g.z, turn, !!g.compact);
+        }
       }
       const v = this.gates[i];
       const planks = Math.ceil((sim.gateHp(g) / sim.gateMax(g)) * PLANKS);
-      const look = { level: g.level, planks, broken: g.broken, dropped: g.dropped, fitting: g.fitting };
+      const look = {
+        road: !!sim.realm,
+        compact: g.compact,
+        level: g.level,
+        planks,
+        broken: g.broken,
+        dropped: g.dropped,
+        fitting: g.fitting,
+      };
       const key = JSON.stringify(look);
       if (key !== v.key) {
         this.scene.remove(v.root);
         v.root = gateModel(look);
-        v.root.rotation.y = Math.atan2(g.x-centerX, g.z-centerZ);
         v.key = key;
         this.scene.add(v.root);
       }
       const jolt = g.shake > 0 ? Math.sin(this.march * 60 + i) * 0.07 : 0;
-      v.root.position.set(g.x + jolt, roadY(g.x,g.z), g.z + jolt);
-
+      v.root.rotation.y = turn;
+      v.root.position.set(g.x + jolt, y, g.z + jolt);
     });
   }
 
@@ -573,11 +596,24 @@ export class View {
 
   pick(px: number, py: number): Pick | null {
     this.aimRay(px, py);
+    // The highlighted lane remains selectable even behind the old gate.
+    if (this.gatePlan) {
+      const lane = this.gatePlan.lane;
+      const point = this.ray.intersectObject(this.roadHits[lane], false)[0]?.point;
+      const plot = point && gatePlotAt(point.x, point.z);
+      if (plot?.lane === lane) return { kind: 'road', i: plot.index };
+    }
     const hit = this.ray.intersectObjects(this.hitBoxes, false)[0];
     if (hit) return hit.object.userData.pick as Pick;
-    const land = this.ray.intersectObjects(this.groundMeshes,false)[0];
-    if(!land || land.object!==this.groundMeshes[0]) return null;
-    const g=land.point;
+    const land = this.ray.intersectObjects(this.groundMeshes, false)[0];
+    if (!land) return null;
+    const g = land.point;
+    if (founded) {
+      const plot = gatePlotAt(g.x, g.z);
+      if (plot && (land.object === this.roadHits[plot.lane] || land.object === this.groundMeshes[0]))
+        return { kind: 'road', i: plot.index };
+    }
+    if (land.object !== this.groundMeshes[0]) return null;
     const i = siteAt(g.x, g.z);
     return i !== null && SITES[i].kind === 'ground' ? { kind: 'site', i } : null;
   }
@@ -621,6 +657,7 @@ export class View {
     this.readEvents(sim);
     this.drawWorldState(sim, hl);
     this.drawReach(sim);
+    this.drawGatePreview();
     if(!survey)this.drawWalls(sim);
     if(sim.realm)this.village?.update(sim,this.reduced.matches?0:this.march,edges=>this.landscape(sim,edges));
     this.drawTowers(sim, dt);
@@ -710,7 +747,7 @@ export class View {
     this.gridLines.visible = !this.intro && !survey;
     const fade = sim.phase === 'build' ? (hl.hover ? 0.115 : 0.035) : 0.01;
     this.gridLines.material.opacity += (fade - this.gridLines.material.opacity) * 0.08;
-    this.hoverTile.show(samePick(hl.selected, hl.hover) ? null : hl.hover);
+    this.hoverTile.show(this.gatePlan || samePick(hl.selected, hl.hover) ? null : hl.hover);
     this.chosenTile.show(hl.selected);
 
     const target = hl.selected ?? hl.hover;
@@ -956,12 +993,71 @@ export class View {
     if(this.lots.instanceColor)this.lots.instanceColor.needsUpdate=true;
   }
 
-  construction: {sites: number[]; ok: boolean; label: string; blocked?: number[]} | null=null;
+  gatePlan: { lane: number; plot?: GatePlot; compact: boolean } | null = null;
+  private gatePreviews = new Map<boolean, THREE.Group>();
+
+  private drawGatePreview() {
+    const plan = this.gatePlan;
+    for (const model of this.gatePreviews.values()) model.visible = false;
+    if (!plan?.plot) return;
+    const { compact, plot } = plan;
+    let model = this.gatePreviews.get(compact);
+    if (!model) {
+      model = gateModel({ road: true, compact, level: 1, planks: PLANKS, broken: false, dropped: false, fitting: null });
+      const tint = new THREE.MeshLambertMaterial({ color: 0x31e5ce, transparent: true, opacity: 0.79 });
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = false;
+          obj.material = tint;
+        }
+      });
+      this.scene.add(model);
+      this.gatePreviews.set(compact, model);
+    }
+    model.visible = true;
+    model.position.set(plot.x, roadY(plot.x, plot.z) + 0.06, plot.z);
+    model.rotation.y = plot.turn;
+  }
+
+  private highlightRoad(c: CanvasRenderingContext2D) {
+    const plan = this.gatePlan;
+    if (!plan) return;
+    c.save();
+    c.lineJoin = 'round';
+    const tile = (x: number, z: number, selected: boolean) => {
+      c.lineWidth = selected ? 3 : 1.6;
+      c.fillStyle = selected ? '#ffc63380' : '#00bba678';
+      c.strokeStyle = selected ? '#fff5a9' : '#d4fff2';
+      c.beginPath();
+      for (const [dx, dz] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        const p = this.project(x + dx * 1.36, 0.12, z + dz * 1.36);
+        c.lineTo(p.x, p.y);
+      }
+      c.closePath();
+      c.fill();
+      c.stroke();
+    };
+    for (const p of lanePlots[plan.lane].values()) {
+      tile(Math.round(p.x / TILE) * TILE, Math.round(p.z / TILE) * TILE, p === plan.plot);
+    }
+    if (plan.plot && !plan.compact) {
+      for (const i of plan.plot.wings) tile(SITES[i].x, SITES[i].z, true);
+    }
+    c.restore();
+  }
+
+  construction: { sites: number[]; ok: boolean; label: string } | null = null;
 
   private drawOverlay(sim: Sim, dt: number, hl: Highlight): void {
     const c = this.overlay;
     c.clearRect(0, 0, innerWidth, innerHeight);
-    const build=this.construction;
+    this.highlightRoad(c);
+    const build = this.construction;
     // Show the actual street route, including joins with existing paths,
     // before the player spends any timber on this plot.
     if (this.showReach && sim.realm && this.village) {
@@ -990,7 +1086,7 @@ export class View {
 
       c.lineWidth=2;
       for(const i of build.sites){
-        const allowed=build.ok && !build.blocked?.includes(i);
+        const allowed=build.ok;
         c.fillStyle=allowed?'#4afbbd64':'#ff6f546e';
         c.strokeStyle=allowed?'#b2ffdd':'#ff896f';
         const s=SITES[i];

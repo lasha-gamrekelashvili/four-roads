@@ -2,6 +2,7 @@ import * as T from 'three';
 import { SITES, TILE, centerX, centerZ, distToRoad, MAP_W, MAP_H, siteAt, streamAt } from './map.ts';
 import { directions, distance, noise } from './world.ts';
 import { groundY, keepY, lowland, roadY } from './grade.ts';
+import { gatePlotAt } from './gate-plots.ts';
 import { CLAIM, plotDistance } from './realm.ts';
 import type { Sim } from './sim.ts';
 import { winter } from './season.ts';
@@ -162,16 +163,13 @@ export function district(sim: Sim) {
         z = centerZ + dz * 2.1;
       support(x, z, keepY, 2.13);
     }
-  for (const gate of sim.gates)
-    if (sim.realm!.gates[gate.lane]) {
-      for (const sign of [-1, 1])
-        support(
-          gate.x + (gate.lane % 2 ? 0 : sign * 3),
-          gate.z + (gate.lane % 2 ? sign * 3 : 0),
-          roadY(gate.x, gate.z),
-          2.98,
-        );
+  for (const gate of sim.gates) {
+    if (!sim.realm!.gates[gate.lane] || gate.compact) continue;
+    for (const site of gatePlotAt(gate.x, gate.z)?.wings ?? []) {
+      const { x, z } = SITES[site];
+      support(x, z, roadY(gate.x, gate.z), 2.98);
     }
+  }
   const piers = new Set([
     ...sim.realm!.buildings.filter((b) => b.kind !== 7).map((b) => b.site),
     ...sim.towers.map((t) => t.spot),

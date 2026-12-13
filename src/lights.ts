@@ -1,6 +1,7 @@
-import {lowland} from './relief.ts';
+import { campaign } from './world.ts';
+import { lowland } from './relief.ts';
 import * as THREE from 'three';
-import { GATES, LANES, centerX,centerZ } from './map.ts';
+import { GATES, LANES, centerX, centerZ } from './map.ts';
 
 // One batch of soft, depth-tested glows for windows, lanterns and road crystals.
 export function lights() {
@@ -13,10 +14,14 @@ export function lights() {
   for (let i = 0; i < 4; i++) {
     const [gx, gz] = GATES[i];
     for (const side of [-1, 1]) {
-      add(gx + (gx!==centerX ? Math.sign(gx-centerX) * 1.5 : side * 1.38), 0.8, gz + (gz!==centerZ ? Math.sign(gz-centerZ) * 1.5 : side * 1.38));
+      add(
+        gx + (gx !== centerX ? Math.sign(gx - centerX) * 1.5 : side * 1.38),
+        campaign ? -100 : 0.8,
+        gz + (gz !== centerZ ? Math.sign(gz - centerZ) * 1.5 : side * 1.38),
+      );
     }
     const [x, z] = LANES[i].pts[0];
-    add(x, lowland+1.95, z, i);
+    add(x, lowland + 1.95, z, i);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -57,5 +62,17 @@ export function lights() {
     `,
     }),
   );
-  return { points, uniforms };
+  function placeGate(i: number, x: number, y: number, z: number, turn: number, compact: boolean) {
+    const pos = geo.attributes.position;
+    const dx = Math.sin(turn),
+      dz = Math.cos(turn);
+    for (const side of [-1, 1]) {
+      const across = side * (compact ? 1.17 : 1.38),
+        along = compact ? 0.76 : 1.5;
+      pos.setXYZ(i * 3 + Number(side > 0), x + dx * along + dz * across, y + 0.8, z + dz * along - dx * across);
+    }
+    pos.needsUpdate = true;
+    geo.boundingSphere = null;
+  }
+  return { points, uniforms, placeGate };
 }

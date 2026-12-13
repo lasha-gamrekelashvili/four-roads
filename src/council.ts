@@ -1,7 +1,8 @@
+import { gateCost, gatePlotAt, lanePlots, roadPlots, type GatePlot } from './gate-plots.ts';
 import { landing } from './harbor.ts';
 import { survey, validSite, seed, realmName, ratings, routes, hill, wet } from './world.ts';
 import { setup, settle, reroll, menu, el, saveGame, details, escapeText } from './voyage.ts';
-import { LANES, SITES, siteAt, centerX, centerZ } from './map.ts';
+import { LANES, SITES, TILE, siteAt, centerX, centerZ } from './map.ts';
 import { REACH, champions, costs, crafts, discoveries, goods, ports, research, stages, traits, treasures } from './realm.ts';
 import { councilPage, button } from './ledger.ts';
 import { amount, badges, mark, tabIcons, waves } from './marks.ts';
@@ -32,7 +33,8 @@ export class Council {
   private last = '';
   private lastSave = 0;
   private phase = '';
-  private gateDistance = 12;
+  private gateLane = -1;
+  private gateTarget?: GatePlot;
   private first = true;
   constructor(sim: Sim, view: View, ui: Ui) {
     this.g = sim;
@@ -92,6 +94,7 @@ export class Council {
         ui.select(null);
         this.click({ kind: 'site', i: site }, 0, 0, false, true);
       };
+      ui.gateAction = (i, move) => this.beginGate(i, move);
       ui.landmark = (site) => this.inspectLandmark(site);
       ui.expand = (site) => this.act('expand', site);
       this.hints = sim.realm!.finds.map((site, index) => {
@@ -137,7 +140,7 @@ export class Council {
       this.readout();
     } else {
       addEventListener('pagehide', () => saveGame(sim));
-      this.prompt('Tap grass for Towers or Village. Open Kingdom to build gates.');
+      this.prompt('Tap a road for a gate or grass for towers and village buildings.');
     }
   }
   private prompt(message: string) {
@@ -181,7 +184,8 @@ export class Council {
     this.readout();
   }
   private show(tab: number, site = -1) {
-    this.pending = this.destination = -1;
+    this.gateTarget = undefined;
+    this.gateLane = this.pending = this.destination = -1;
     this.panel = true;
     if (this.tab !== tab) el('ledger').scrollTop = 0;
     this.tab = tab;
@@ -210,7 +214,8 @@ export class Council {
   cancel() {
     if (!survey) {
       this.close();
-      this.mode = this.anchor = this.pending = this.destination = -1;
+      this.gateTarget = undefined;
+      this.gateLane = this.mode = this.anchor = this.pending = this.destination = -1;
       this.prompt('');
     }
   }
@@ -223,7 +228,53 @@ export class Council {
       : 'Resume at the start of this wave';
     el('council').querySelector('footer button')!.textContent = ok ? 'Save & exit' : 'Exit to title';
     el('rank').textContent = 'TIER ' + r.tier + '  /  ' + stages[r.tier - 1].toUpperCase();
-    el('ledger').innerHTML = councilPage(g, this.tab, this.gateDistance);
+    el('ledger').innerHTML = councilPage(g, this.tab);
+  }
+  private beginGate(lane: number, moving = false) {
+    this.cancel();
+    this.ui.select(null);
+    const built = this.g.realm!.gates[lane];
+    if (built && !moving) {
+      const gate = this.g.gates[lane];
+      this.view.lookAt(gate.x, gate.z);
+      this.ui.select({ kind: 'gate', i: lane });
+      return;
+    }
+    if (this.g.phase !== 'build') {
+      this.ui.toast('Place gates between waves.');
+      return;
+    }
+    this.gateLane = lane;
+    const plots = [...lanePlots[lane].values()];
+    const focus = built ? this.g.gates[lane] : plots[Math.floor(plots.length / 2)];
+    this.view.lookAt(focus.x, focus.z);
+    this.prompt((moving ? 'Move ' : '') + LANES[lane].name + ' gate · Tap a highlighted tile.');
+  }
+  private chooseGate(plot: GatePlot) {
+    const r = this.g.realm!;
+    const moving = r.gates[plot.lane];
+    if (moving && this.g.gates[plot.lane].d === plot.d) {
+      this.beginGate(plot.lane);
+      return;
+    }
+    this.ui.select(null);
+    this.gateLane = plot.lane;
+    this.gateTarget = plot;
+    const form = r.gateWings(this.g, plot).length ? 'gatehouse' : 'arch';
+    const cost = moving ? 'Free · Same health & upgrades' : gateCost.map((n, i) => amount(i, n, r.stock[i] < n)).join(' ');
+    const short = !moving && gateCost.some((n, i) => r.stock[i] < n);
+    this.prompt(
+      '<span>' +
+        LANES[plot.lane].name +
+        ' ' +
+        form +
+        ' · ' +
+        plot.offset / TILE +
+        ' tiles<br>' +
+        cost +
+        '</span>' +
+        button('confirm-gate', moving ? 'Move gate' : 'Build gate', 0, short),
+    );
   }
   private act(a: string, i: number) {
     const g = this.g,
@@ -285,10 +336,8 @@ export class Council {
       this.prompt('');
       return;
     }
-    if (a === 'gate' && r.gates[i]) {
-      this.close();
-      this.view.lookAt(g.gates[i].x, g.gates[i].z);
-      this.ui.select({ kind: 'gate', i });
+    if (a === 'gate') {
+      this.beginGate(i);
       return;
     }
     if (a === 'frost' && g.phase === 'wave' && r.charges && g.enemies.length) {
@@ -315,9 +364,17 @@ export class Council {
       this.click({ kind: 'site', i: this.pending }, 0, 0, false, true);
       return;
     }
-    if (a === 'distance') {
-      this.gateDistance = i;
-      this.draw();
+    if (a === 'confirm-gate' && this.gateTarget) {
+      const { lane, offset } = this.gateTarget;
+      const moving = r.gates[lane];
+      const error = moving ? r.moveGate(g, lane, offset) : r.gate(g, lane, offset);
+      if (error) {
+        this.ui.toast(error);
+        return;
+      }
+      this.cancel();
+      saveGame(g);
+      this.ui.toast(LANES[lane].name + (moving ? ' gate moved' : ' gate built'));
       return;
     }
     if (a === 'level' && r.upgrade(g)) this.ui.toast(stages[r.tier - 1] + ' · +8 keep health');
@@ -335,11 +392,6 @@ export class Council {
     if (a === 'sail' && r.dispatch(g, i)) {
       this.ui.toast(ports[i].name + ' · ' + ports[i].reward + ' in ' + waves(r.tripLeft));
       el('ledger').scrollTop = 0;
-    }
-    if (a === 'gate') {
-      const err = r.gate(g, i, this.gateDistance);
-      this.ui.toast(err || LANES[i].name + ' gate built');
-      if (!err) this.view.lookAt(g.gates[i].x, g.gates[i].z);
     }
     if (a === 'place') {
       this.close();
@@ -381,18 +433,14 @@ export class Council {
     const r = this.g.realm,
       v = this.view;
     v.construction = null;
+    v.gatePlan = null;
     v.showReach = !!r && this.g.phase === 'build' && (this.ui.villageMenu || (this.mode >= 0 && this.mode < 4));
     if (!r || this.g.phase !== 'build') return;
-    if (this.tab === 1 && this.panel) {
-      const pairs = r.gates.map((exists, i) => (exists ? [] : r.gateSlots(i, this.gateDistance)));
-      const sites = pairs.flat();
-      const blocked = pairs.filter((_, i) => r.gateBlocked(this.g, i, this.gateDistance)).flat();
-      v.construction = {
-        sites: sites.filter((s) => s != null),
-        ok: r.stock[0] >= 22 && r.stock[1] >= 10,
-        blocked,
-        label: '',
-      };
+    if (this.gateLane >= 0) {
+      const hover = p?.kind === 'road' ? roadPlots[p.i] : undefined;
+      const onGate = r.gates[this.gateLane] && this.g.gates[this.gateLane].d === hover?.d;
+      const plot = this.gateTarget ?? (hover?.lane === this.gateLane && !onGate ? hover : undefined);
+      v.gatePlan = { lane: this.gateLane, plot, compact: !!plot && !r.gateWings(this.g, plot).length };
       return;
     }
     if (this.mode < 0) return;
@@ -434,6 +482,18 @@ export class Council {
       r = g.realm!;
     if (this.panel) this.close();
     this.destination = -1;
+    if (this.gateLane >= 0 || (this.mode < 0 && p?.kind === 'road')) {
+      if (g.phase !== 'build') {
+        this.ui.select(null);
+        return true;
+      }
+      const plot = p?.kind === 'road' ? roadPlots[p.i] : undefined;
+      if (this.gateLane >= 0 && p?.kind === 'gate' && p.i === this.gateLane) this.beginGate(p.i);
+      else if (!plot || (this.gateLane >= 0 && this.gateLane !== plot.lane)) {
+        this.ui.toast('Tap a highlighted tile on the ' + LANES[this.gateLane].name + ' road.');
+      } else this.chooseGate(plot);
+      return true;
+    }
     if (this.mode >= 0) {
       if (!confirmed && this.pending >= 0) {
         this.pending = -1;
@@ -516,7 +576,7 @@ export class Council {
       }
       if (b && b.kind !== 4) {
         if (b.kind === 7) {
-          const gate = g.gates.findIndex((v) => Math.hypot(v.x - SITES[p.i].x, v.z - SITES[p.i].z) === 3);
+          const gate = g.gates.findIndex((v) => r.gates[v.lane] && !v.compact && gatePlotAt(v.x, v.z)?.wings.includes(p.i));
           if (gate >= 0) this.ui.select({ kind: 'gate', i: gate });
         } else this.show(b.kind >= 5 ? 1 : 2, p.i);
         return true;
@@ -549,7 +609,7 @@ export class Council {
     );
   }
   private updatePins() {
-    const available = !this.panel && this.mode < 0 && !this.ui.hl.selected && this.g.phase === 'build';
+    const available = !this.panel && this.mode < 0 && this.gateLane < 0 && !this.ui.hl.selected && this.g.phase === 'build';
     const covered = available
       ? this.pinObstacles.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
       : [];
@@ -604,7 +664,7 @@ export class Council {
         if (g.phase === 'build')
           this.prompt(
             g.wave === 1
-              ? 'Tap grass for Towers or Village. Grow toward purple diamonds.'
+              ? 'Tap a road for a gate or grass for towers and village buildings.'
               : '<span>Wave ' + g.wave + ' · ' + news + '</span>',
           );
         this.first = false;

@@ -69,7 +69,7 @@ function basics(g: Sim) {
     entry(
       portrait('gate'),
       'Stop enemies at gates',
-      (g.realm ? 'Open Kingdom → Build, choose a distance, then a road. ' : '') +
+      (g.realm ? 'Tap a road tile to build one gate per side. You can move it for free. ' : '') +
         'Select a gate between waves for repairs, upgrades and fittings.',
     ) +
     (g.realm

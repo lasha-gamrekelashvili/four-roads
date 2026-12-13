@@ -85,6 +85,7 @@
     font-size:13px;gap:9px
   }
   #realm-ui #notice {background:#123e52ee;color:#fff9eb;border:1px solid #fff9eb77;box-shadow:0 3px 9px #123e5233}
+  #realm-ui #notice .amount.short {color:#ffab8d}
   #realm-ui #notice button,#realm-ui #council header button,#pop .x {
     width:36px;height:36px;flex-shrink:0;font-size:22px;padding:0
   }

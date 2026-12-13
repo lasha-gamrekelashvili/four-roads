@@ -31,6 +31,11 @@ if (process.argv[2] === 'river') {
     } else assert.equal(groundY(s.x, s.z), lowland + hill(s.x, s.z) * 2.1);
   }
   assert.ok(stream);
+  const { roadPlots } = await import('../src/gate-plots.ts');
+  const bridge = roadPlots.find((p) => streamAt(p.x, p.z));
+  assert.ok(bridge);
+  assert.equal(sim.realm!.gate(sim, bridge.lane, bridge.offset), '');
+  assert.equal(sim.gates[bridge.lane].d, bridge.d);
   process.exit(0);
 }
 for (const pos of [
@@ -78,6 +83,73 @@ const { Sim } = await import('../src/sim.ts');
 const { SITES, LANES, poseAt, siteAt } = await import('../src/map.ts');
 const { seedNumber } = await import('../src/world.ts');
 const { milestones } = await import('../src/realm.ts');
+const { gatePlotAt, lanePlots, roadPlots } = await import('../src/gate-plots.ts');
+const placement = new Sim(seedNumber);
+const kingdom = placement.realm!;
+kingdom.stock = [0, 0, 0];
+assert.ok(kingdom.gate(placement, 0, 6));
+assert.ok(!kingdom.gates[0]);
+kingdom.stock = [150, 80, 50];
+assert.ok(kingdom.moveGate(placement, 0, 9));
+assert.ok(kingdom.gate(placement, 0, 3));
+assert.ok(kingdom.gate(placement, 0, LANES[0].len - 1.5));
+assert.ok(kingdom.gate(placement, 0, 13));
+let bends = 0;
+for (const [i, plots] of lanePlots.entries()) {
+  const gate = placement.gates[i];
+  assert.equal(kingdom.gate(placement, i, 6), '');
+  assert.match(kingdom.gate(placement, i, 12), /one gate/);
+  assert.ok(kingdom.moveGate(placement, i, 6));
+  gate.damage = 7;
+  gate.level = 2;
+  gate.fitting = 'ward';
+  for (const plot of plots.values()) {
+    if (plot.offset !== 6) assert.equal(kingdom.moveGate(placement, i, plot.offset), '');
+    assert.equal(gatePlotAt(gate.x, gate.z), plot);
+    const pose = poseAt(LANES[i], gate.d, { x: 0, z: 0, heading: 0 });
+    assert.equal(pose.x, gate.x);
+    assert.equal(pose.z, gate.z);
+    assert.ok(Math.cos(plot.turn - pose.heading) < -0.999);
+    if (LANES[i].cum.includes(LANES[i].len - plot.offset)) {
+      bends++;
+      assert.ok(gate.compact);
+    }
+    assert.equal(kingdom.buildings.length, placement.gates.filter((g) => kingdom.gates[g.lane] && !g.compact).length * 2);
+    if (!gate.compact) assert.ok(plot.wings.every((site) => kingdom.at(site)?.kind === 7));
+  }
+  assert.equal(gate.level, 2);
+  assert.equal(gate.damage, 7);
+  assert.equal(gate.fitting, 'ward');
+  assert.equal(gate.d, 4.5);
+}
+assert.ok(bends > 0);
+assert.deepEqual(kingdom.stock, [62, 40, 50]);
+const reload = new Sim(seedNumber);
+reload.restore(JSON.parse(JSON.stringify(placement.checkpoint())));
+assert.deepEqual(reload.gates, placement.gates);
+assert.deepEqual(reload.realm!.buildings, kingdom.buildings);
+reload.startWave();
+assert.ok(reload.realm!.moveGate(reload, 0, 9));
+for (let step = 0; step < 600 && !reload.enemies.some((e) => e.bash); step++) reload.step(1 / 60);
+const attacker = reload.enemies.find((e) => e.bash);
+assert.ok(attacker && attacker.d < reload.gates[attacker.lane].d);
+assert.ok(reload.gates[attacker.lane].damage > 7);
+
+// Placing by an existing tower must never replace it or reserve the other shoulder.
+const crowded = new Sim(seedNumber);
+const spot = roadPlots.find((p) => crowded.realm!.gateWings(crowded, p).length === 2)!;
+assert.ok(crowded.build(spot.wings[0], 'arrow'));
+assert.equal(crowded.realm!.gate(crowded, spot.lane, spot.offset), '');
+assert.ok(crowded.gates[spot.lane].compact);
+assert.ok(crowded.towerAt(spot.wings[0]));
+assert.equal(crowded.realm!.buildings.length, 0);
+console.log(
+  roadPlots.length +
+    ' road positions, including ' +
+    bends +
+    ' bends, pass gate placement, relocation, save and combat checks.',
+);
+
 let g = new Sim(seedNumber);
 const at = (x: number, z: number) => siteAt(x, z)!;
 const r = g.realm!;

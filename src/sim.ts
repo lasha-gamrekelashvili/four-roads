@@ -45,6 +45,8 @@ export interface Enemy {
 
 export interface Gate {
   lane: number;
+  /** Omitted in older saves, which always had two flanking towers. */
+  compact?: boolean;
   x: number;
   z: number;
   /** How far along the road it stands. */

@@ -108,6 +108,9 @@ export const PLANKS = 6;
 
 export interface GateLook {
   level: number;
+  /** Campaign approaches may slope, turn or already have a timber bridge. */
+  road?: boolean;
+  compact?: boolean;
   /** How many door planks are left, 0 to PLANKS. */
   planks: number;
   broken: boolean;
@@ -122,9 +125,22 @@ const BRIDGE = 3.75;
 export function gateModel(look: GateLook): THREE.Group {
   const g = new THREE.Group();
   const stone = look.level > 1;
-  const files = !!asset('gatehouse');
+  const files = !look.compact && !!asset('gatehouse');
+  if (look.compact) {
+    // One tile wide, including the piers. The roadway stays open when broken.
+    g.scale.set(0.79, 1, 0.73);
+    g.add(shape('road-arch-' + look.level, (k) => {
+      for (const x of [-1.53, 1.53]) {
+        k.add(FOOT, box(.61, .55, 1.54).translate(x, -.07, 0));
+        k.add(STONE, box(.54, 3.8, 1.3).translate(x, 1.91, 0));
+        k.add(LEDGE, box(.64, .18, 1.44).translate(x, .38, 0));
+        k.add(stone ? 0xffc85c : OAK, box(.62, .18, 1.47).translate(x, 2.96, 0));
+        k.add(LIGHT, box(.67, .62, 1.46).translate(x, 3.93, 0));
+      }
+    }));
+  }
   // Keep the entrance deck in place when the gate breaks.
-  g.add(
+  if (!look.road) g.add(
     shape('causeway', (k) => {
       for (let j = 0; j < 13; j++) {
         const z = 0.5 + j * 0.42;
@@ -140,7 +156,7 @@ export function gateModel(look: GateLook): THREE.Group {
       }
     }),
   );
-  for (const x of [-TILE, TILE]) {
+  if (!look.compact) for (const x of [-TILE, TILE]) {
     const tower = fromFile('gatehouse') ?? gateTower(stone);
     // Tie the towers into the straight curtain wall on their outer sides.
     if (!files) {
@@ -205,7 +221,8 @@ export function gateModel(look: GateLook): THREE.Group {
         part(cyl(0.55, 0.55, 0.08, 8), mat(color, 0.9), 0, BRIDGE + 0.72),
       );
     } else if (look.fitting === 'ward') {
-      for (const x of [-TILE, TILE]) g.add(part(new THREE.OctahedronGeometry(0.6), mat(color, 0.6), x, 2.5, 1.6));
+      const span = look.compact ? 1.53 : TILE;
+      for (const x of [-span, span]) g.add(part(new THREE.OctahedronGeometry(look.compact ? 0.38 : 0.6), mat(color, 0.6), x, 2.5, look.compact ? 1 : 1.6));
     } else if (!look.dropped) {
       const teeth: THREE.BufferGeometry[] = [];
       for (let i = 0; i < 6; i++)

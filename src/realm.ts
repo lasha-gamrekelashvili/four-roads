@@ -1,6 +1,7 @@
-import { SITES, LANES, centerX, centerZ, siteAt, TILE, poseAt, distToRoad, streamAt } from './map.ts';
+import { SITES, centerX, centerZ, siteAt, TILE, distToRoad, streamAt } from './map.ts';
 import { deposit, expedition, ratings, resources, noise, distance, directions } from './world.ts';
 import type { Sim } from './sim.ts';
+import { gateCost, gatePlotAt, lanePlots, type GatePlot } from './gate-plots.ts';
 import type { Group } from './config.ts';
 export const stages = ['Settlement', 'Stronghold', 'Citadel', 'Royal court', 'Capital', 'Imperial city', 'Eternal kingdom'];
 export const milestones = [1, 6, 16, 31, 46, 66, 86];
@@ -273,26 +274,44 @@ export class Realm {
       s.out = vertical ? Math.PI / 2 : horizontal ? 0 : ((side % 2) * Math.PI) / 2;
     }
   }
-  // Gates use the straight, graded last stretch of each road. Reserve both wings.
   gateSlots(lane: number, offset: number) {
-    const [dx, dz] = directions[lane];
-    return [-3, 3].map((j) => siteAt(centerX + dx * offset + dz * j, centerZ + dz * offset + dx * j)!);
+    return lanePlots[lane]?.get(offset)?.wings ?? [];
   }
-  gateBlocked(sim: Sim, lane: number, offset: number) {
-    return this.gateSlots(lane, offset).some((i) => i == null || this.at(i) || this.finds.includes(i) || sim.towerAt(i));
+  // A narrow arch needs only the road tile. Full gatehouses also reserve
+  // both shoulders, except when either one is steep, occupied or missing.
+  gateWings(sim: Sim, plot: GatePlot) {
+    const gate = sim.gates[plot.lane];
+    const previous = this.gates[plot.lane] && !gate.compact ? gatePlotAt(gate.x, gate.z)?.wings : undefined;
+    return plot.steep || plot.wings.some((i) => !previous?.includes(i) && (this.reserved(i) || sim.towerAt(i)))
+      ? []
+      : plot.wings;
   }
   gate(sim: Sim, lane: number, offset: number) {
-    const sites = this.gateSlots(lane, offset);
-    if (sim.phase !== 'build' || ![9, 12].includes(offset) || this.gates[lane] || this.gateBlocked(sim, lane, offset))
-      return 'Both sides of the entrance must be clear.';
-    if (!this.pay(22, 10)) return 'A gate costs 22 timber and 10 stone.';
+    return this.placeGate(sim, lane, offset, false);
+  }
+  moveGate(sim: Sim, lane: number, offset: number) {
+    return this.placeGate(sim, lane, offset, true);
+  }
+  private placeGate(sim: Sim, lane: number, offset: number, moving: boolean) {
+    if (sim.phase !== 'build') return 'Place gates between waves.';
+    const plot = lanePlots[lane]?.get(offset);
+    if (!plot) return 'Choose a road tile clear of the keep and portal.';
+    if (this.gates[lane] !== moving) return moving ? 'Build this gate first.' : 'Only one gate per road.';
     const g = sim.gates[lane];
-    g.d = LANES[lane].len - offset;
-    const p = poseAt(LANES[lane], g.d, { x: 0, z: 0, heading: 0 });
-    g.x = p.x;
-    g.z = p.z;
-    g.broken = false;
-    g.damage = 0;
+    if (moving && g.d === plot.d) return 'Choose a different tile on this road.';
+    const sites = this.gateWings(sim, plot);
+    if (moving) {
+      const old = !g.compact ? gatePlotAt(g.x, g.z)?.wings : undefined;
+      if (old) this.buildings = this.buildings.filter((b) => b.kind !== 7 || !old.includes(b.site));
+    } else {
+      if (!this.pay(...gateCost)) return 'A gate costs 22 timber and 10 stone.';
+      g.broken = false;
+      g.damage = 0;
+    }
+    g.d = plot.d;
+    g.x = plot.x;
+    g.z = plot.z;
+    g.compact = !sites.length;
     this.gates[lane] = true;
     for (const site of sites) this.buildings.push({ site, kind: 7, workers: 0, level: 1 });
     this.revision++;

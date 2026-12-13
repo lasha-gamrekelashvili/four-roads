@@ -118,11 +118,11 @@ function gradeAt(t: Grade, x: number, z: number) {
   return t.y + (u < 0 ? t.start - t.y : t.end - t.y) * Math.min(1, Math.abs(u));
 }
 
-export function laneSurface(index: number) {
+export function laneSurface(index: number, picking = false) {
   const positions: number[] = [],
     uv: number[] = [];
   for (const t of grades[index]) {
-    if (t.bridge || (index && t.x === centerX && t.z === centerZ)) continue;
+    if ((!picking && t.bridge) || (index && t.x === centerX && t.z === centerZ)) continue;
     const dx = t.dx || (!t.dz ? 1 : 0),
       dz = t.dz;
     for (let j = 0; j < 8; j++) {
