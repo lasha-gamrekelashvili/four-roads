@@ -237,7 +237,7 @@ export interface GateLook {
 export function gateModel(look: GateLook): THREE.Group {
   const g = new THREE.Group();
   const stone = look.level > 1;
-  const post = stone ? mat(0xa9adb3) : mat(0x8a4f22);
+  const post = stone ? mat(0x949ca8) : mat(0x7a5c42);
   for (const x of [-TILE, TILE]) {
     const file = fromFile('gatehouse');
     if (file) {

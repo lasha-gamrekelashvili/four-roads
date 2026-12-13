@@ -1,4 +1,9 @@
 Model files (.glb) go here. See src/assets.ts for the names the game looks for.
+Anything without a file here is drawn with simple shapes from src/models.ts.
+
+Right now the game uses no model files. All seven are kept in saved-models/.
+To use one again, move it from there into this folder. Nothing else has to change.
+(arrow.glb and arrow-top.glb belong together. The git tag "with-models" has the game with all of them in.)
 
   arrow.glb      Arrow tower          3,194 triangles, Meshy, 13 Dec 2026
   arrow-top.glb  its turning crossbow  1,360 triangles, Meshy, 13 Dec 2026
