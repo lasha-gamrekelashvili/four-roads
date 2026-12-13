@@ -1,20 +1,8 @@
 import { landing } from './harbor.ts';
-import { survey, validSite, seed, realmName, ratings, routes } from './world.ts';
+import { survey, validSite, seed, realmName, ratings, routes, hill, wet } from './world.ts';
 import { setup, settle, reroll, menu, el, saveGame, details, escapeText } from './voyage.ts';
 import { LANES, SITES, siteAt, centerX, centerZ } from './map.ts';
-import {
-  nearResource,
-  champions,
-  costs,
-  crafts,
-  discoveries,
-  goods,
-  ports,
-  research,
-  stages,
-  traits,
-  treasures,
-} from './realm.ts';
+import { REACH, champions, costs, crafts, discoveries, goods, ports, research, stages, traits, treasures } from './realm.ts';
 import { councilPage, button } from './ledger.ts';
 import { amount, badges, mark, tabIcons, waves } from './marks.ts';
 import type { Sim } from './sim.ts';
@@ -22,7 +10,7 @@ import type { Ui } from './ui.ts';
 import type { View, Pick } from './view.ts';
 
 const price = (i: number) => costs[i][0] + ' timber' + (costs[i][1] ? ' · ' + costs[i][1] + ' stone' : '');
-const tabs = ['Town', 'Build', 'People', 'Study', 'Harbor', 'Explore'];
+const tabs = ['Town', 'Build', 'People', 'Study', 'Harbor'];
 const name = escapeText(realmName);
 export class Council {
   private g: Sim;
@@ -36,6 +24,8 @@ export class Council {
   private anchor = -1;
   private pending = -1;
   private destination = -1;
+  private hints: HTMLButtonElement[] = [];
+  private pinObstacles: Element[] = [];
   private dock?: HTMLButtonElement;
   private pin?: HTMLButtonElement;
   private panel = false;
@@ -86,6 +76,9 @@ export class Council {
     <div id="ledger"></div><footer><small>Saved between waves</small>${button('menu', 'Save & exit')}</footer></section>
     <div id="notice" class="panel" hidden></div><div id="field" class="panel" hidden></div>`;
     if (!survey) {
+      this.pinObstacles = Array.from(
+        document.querySelectorAll('#hud, #controls, #mini, #camera-controls, #purse, #notice, #perks'),
+      );
       const tag = () => {
         const b = document.createElement('button');
         b.className = 'place-tag';
@@ -93,6 +86,22 @@ export class Council {
         root.append(b);
         return b;
       };
+      ui.placeVillage = (site, kind) => {
+        this.mode = kind;
+        this.anchor = -1;
+        ui.select(null);
+        this.click({ kind: 'site', i: site }, 0, 0, false, true);
+      };
+      ui.landmark = (site) => this.inspectLandmark(site);
+      ui.expand = (site) => this.act('expand', site);
+      this.hints = sim.realm!.finds.map((site, index) => {
+        const b = tag();
+        b.classList.add('discovery');
+        b.textContent = '?';
+        b.setAttribute('aria-label', 'Inspect landmark ' + (index + 1));
+        b.onclick = () => this.inspectLandmark(site);
+        return b;
+      });
       this.dock = tag();
       this.dock.innerHTML = mark('ship') + 'Harbor';
       this.dock.onclick = () => this.show(4);
@@ -128,7 +137,7 @@ export class Council {
       this.readout();
     } else {
       addEventListener('pagehide', () => saveGame(sim));
-      this.prompt('Place towers on the grass. Open Kingdom to build a village and gates.');
+      this.prompt('Tap grass for Towers or Village. Open Kingdom to build gates.');
     }
   }
   private prompt(message: string) {
@@ -144,7 +153,9 @@ export class Council {
       Math.round(p.slice(1).reduce((d, [x, z], i) => d + Math.abs(x - p[i][0]) + Math.abs(z - p[i][1]), 0) / 3),
     );
     el('readout').innerHTML = ok
-      ? `<h2>${['Pine hollow', 'Stone ridge', 'Sunmeadow', 'Harbor hills'][stats.indexOf(Math.max(...stats))]}</h2>
+      ? `<h2>${['Lowland', 'Hillside', 'Summit'][hill(this.x, this.z)]} · ${
+          ['Pine hollow', 'Stone ridge', 'Sunmeadow', 'Harbor hills'][stats.indexOf(Math.max(...stats))]
+        }</h2>
    <div class="ratings">${[...goods, 'Trade']
      .map(
        (l, i) =>
@@ -264,8 +275,7 @@ export class Council {
       this.view.lookAt(s.x, s.z);
       this.close();
       this.destination = i;
-      const find = r.finds.indexOf(i);
-      this.pin!.innerHTML = mark('pin') + (find >= 0 ? discoveries[find] : crafts[r.at(i)!.kind]);
+      this.pin!.innerHTML = mark('pin') + crafts[r.at(i)!.kind];
       this.prompt(button('tab', mark('right') + ' Back to ' + tabs[this.tab], this.tab));
       return;
     }
@@ -288,6 +298,19 @@ export class Council {
       return;
     }
     if (g.phase !== 'build') return;
+    if (a === 'expand') {
+      const site = r.nextPlot(g, i);
+      if (site < 0) {
+        this.ui.toast('No free plots in reach');
+        return;
+      }
+      this.cancel();
+      const s = SITES[site];
+      this.view.lookAt(s.x, s.z);
+      this.ui.select({ kind: 'site', i: site });
+      this.ui.villageMenu = true;
+      return;
+    }
     if (a === 'confirm' && this.pending >= 0) {
       this.click({ kind: 'site', i: this.pending }, 0, 0, false, true);
       return;
@@ -299,7 +322,7 @@ export class Council {
     }
     if (a === 'level' && r.upgrade(g)) this.ui.toast(stages[r.tier - 1] + ' · +8 keep health');
     if (a === 'event') r.choose(g, !!i);
-    if (a === 'scout' && r.explore(g, i)) this.ui.toast(treasures[r.finds.indexOf(i)]);
+
     if (a === 'hire' && r.population < r.beds && r.pay(0, 0, 30)) {
       r.population++;
       this.ui.toast('Settler hired · Assign work in People');
@@ -358,11 +381,12 @@ export class Council {
     const r = this.g.realm,
       v = this.view;
     v.construction = null;
+    v.showReach = !!r && this.g.phase === 'build' && (this.ui.villageMenu || (this.mode >= 0 && this.mode < 4));
     if (!r || this.g.phase !== 'build') return;
     if (this.tab === 1 && this.panel) {
       const pairs = r.gates.map((exists, i) => (exists ? [] : r.gateSlots(i, this.gateDistance)));
       const sites = pairs.flat();
-      const blocked = pairs.filter((pair) => pair.some((i) => i == null || r.reserved(i) || this.g.towerAt(i))).flat();
+      const blocked = pairs.filter((_, i) => r.gateBlocked(this.g, i, this.gateDistance)).flat();
       v.construction = {
         sites: sites.filter((s) => s != null),
         ok: r.stock[0] >= 22 && r.stock[1] >= 10,
@@ -388,7 +412,9 @@ export class Council {
     }
     const { sites, error } = this.footprint(p.i),
       cost = costs[this.mode];
-    const bonus = this.mode < 3 && nearResource(p.i, this.mode) !== null ? ' · +50% yield' : '';
+    const boost = r.yieldBonus(p.i, this.mode),
+      find = this.mode < 4 ? r.discoveryAt(p.i) : -1;
+    const bonus = find >= 0 ? ' · ' + treasures[find] : boost ? ' · +' + boost * 100 + '% yield' : '';
     v.construction = {
       sites,
       ok: !error,
@@ -466,20 +492,26 @@ export class Council {
         this.prompt('<span>' + crafts[this.mode] + ' · ' + bill + yieldText + '</span>' + button('confirm', 'Build'));
         return true;
       }
+      const find = this.mode < 4 ? r.discoveryAt(p.i) : -1;
       const msg = r.build(g, this.mode, sites);
       if (msg) {
         this.ui.toast(msg);
         return true;
       }
-      this.ui.toast(crafts[this.mode] + ' built');
+      this.ui.toast(find >= 0 ? discoveries[find] + ' restored · ' + treasures[find] : crafts[this.mode] + ' built');
       this.cancel();
       saveGame(g);
       return true;
     }
     if (p?.kind === 'site') {
       const b = r.at(p.i);
+      const tile = SITES[p.i];
+      if (!b && !g.towerAt(p.i) && wet(tile.x, tile.z)) {
+        this.ui.toast('Choose dry ground');
+        return true;
+      }
       if (r.finds.includes(p.i)) {
-        this.show(5, p.i);
+        this.inspectLandmark(p.i);
         return true;
       }
       if (b && b.kind !== 4) {
@@ -500,14 +532,54 @@ export class Council {
     this.prompt('');
     return false;
   }
+  private inspectLandmark(site: number) {
+    const r = this.g.realm!,
+      i = r.finds.indexOf(site);
+    const s = SITES[site];
+    this.cancel();
+    this.ui.select(null);
+    this.view.lookAt(s.x, s.z);
+    const done = r.scouted.includes(site);
+    const info = done
+      ? discoveries[i] + ' restored · ' + treasures[i]
+      : (r.reach(site) <= REACH ? discoveries[i] + ' · ' + treasures[i] : 'Unexplored landmark') +
+        '<br>Build a home or workshop within 2 tiles.';
+    this.prompt(
+      '<span>' + info + '</span>' + (!done && this.g.phase === 'build' ? button('expand', 'Next plot', site) : ''),
+    );
+  }
   private updatePins() {
     const available = !this.panel && this.mode < 0 && !this.ui.hl.selected && this.g.phase === 'build';
+    const covered = available
+      ? this.pinObstacles.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
+      : [];
     const place = (b: HTMLButtonElement, x: number, y: number, z: number) => {
       const p = this.view.project(x, y, z);
-      const hidden = p.x < 46 || p.x > innerWidth - 46 || p.y < 42 || p.y > innerHeight - 25;
+      const w = b.classList.contains('revealed') ? 76 : b.classList.contains('discovery') ? 20 : 48;
+      const hidden =
+        p.x < w ||
+        p.x > innerWidth - w ||
+        p.y < 42 ||
+        p.y > innerHeight - 25 ||
+        covered.some((r) => p.x + w > r.left && p.x - w < r.right && p.y + 11 > r.top && p.y - 38 < r.bottom);
       if (b.hidden !== hidden) b.hidden = hidden;
       if (!b.hidden) b.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
     };
+    this.hints.forEach((b, i) => {
+      const r = this.g.realm!,
+        site = r.finds[i],
+        s = SITES[site];
+      if (available && !r.scouted.includes(site)) {
+        const nearby = r.reach(site) <= REACH;
+        const title = nearby ? discoveries[i] : '?';
+        if (b.textContent !== title) {
+          b.textContent = title;
+          b.classList.toggle('revealed', nearby);
+          b.setAttribute('aria-label', 'Inspect ' + (nearby ? title : 'landmark ' + (i + 1)));
+        }
+        place(b, s.x, 3.8, s.z);
+      } else if (!b.hidden) b.hidden = true;
+    });
     if (available) place(this.dock!, landing.x, -1.4, landing.z);
     else if (!this.dock!.hidden) this.dock!.hidden = true;
     if (available && this.destination >= 0) {
@@ -532,7 +604,7 @@ export class Council {
         if (g.phase === 'build')
           this.prompt(
             g.wave === 1
-              ? 'Select grass to preview towers. Open Kingdom to build gates or trade.'
+              ? 'Tap grass for Towers or Village. Grow toward purple diamonds.'
               : '<span>Wave ' + g.wave + ' · ' + news + '</span>',
           );
         this.first = false;

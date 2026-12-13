@@ -248,3 +248,33 @@
   #instructions .lesson {--size:40px}
   #saves button:first-child {padding:8px;gap:4px}
 }
+
+/* Village building and exploration start on the island. */
+#council nav {grid-template-columns:repeat(5,minmax(0,1fr))}
+#council nav button {flex-direction:column;gap:3px;padding-inline:2px;font-size:14px}
+#realm-ui button.discovery {
+  background:#654d8d;border:2px solid #fff5da;box-shadow:0 2px #382955,0 5px 9px #3a225744;
+  border-radius:50%;font:400 21px var(--display);width:32px;height:32px;padding:0
+}
+#realm-ui button.discovery.revealed {width:auto;font-size:15px;padding:0 10px;border-radius:10px}
+#pop .try button[data-act=expand] {flex-shrink:0;font-size:14px;background:var(--teal);color:white;padding:7px 9px}
+#realm-ui button.discovery:after {border-top-color:#654d8d;top:calc(100% + 2px)}
+#realm-ui #notice button[data-do=expand] {font-size:14px;border-radius:9px;padding:6px 9px;width:auto}
+#pop .plot-tabs [data-act=switch] {
+  flex:1;display:flex;justify-content:center;align-items:center;gap:6px;
+  border:0;box-shadow:none;background:#e0f2e8;color:var(--teal)
+}
+#pop .plot-tabs [aria-pressed=true] {color:white;background:var(--teal)}
+#pop .plot-choice {display:flex;gap:9px;align-items:center;background:#fffefa;border:1px solid var(--line);border-radius:10px;padding:7px}
+#pop .plot-choice>div {flex:1}
+#pop .plot-choice b {font:400 17px var(--display)}
+#pop .plot-choice small {display:block;font-size:12px;margin:1px 0}
+#pop .plot-choice button {background:var(--teal);color:white;min-height:39px}
+#pop .plot-choice button:disabled {color:var(--soft);background:#e9e6dc}
+#pop .plot-choice .figure {--size:46px}
+@media(max-width:375px),(max-height:550px) and (max-width:730px) {
+  #council nav button {font-size:12px}
+  #pop .plot-choice {gap:5px;padding:5px}
+  #pop .plot-choice .figure {--size:35px}
+  #pop .plot-choice button {padding-inline:7px}
+}

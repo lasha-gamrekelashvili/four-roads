@@ -1,69 +1,11 @@
-import {campaign, survey, distance, hill} from './world.ts';
+import { campaign, survey, distance } from './world.ts';
 import * as THREE from 'three';
-import { TILE, MAP_W, MAP_H, springX, spanAt, streamAt, LANES, distToRoad, mulberry32 } from './map.ts';
+import { TILE, spanAt, streamAt, LANES, distToRoad, mulberry32 } from './map.ts';
 import { Kit, box, cyl } from './kit.ts';
 import { winter } from './season.ts';
 
-export const width = MAP_W;
-export const height = MAP_H;
-export const lowland = -4.5;
-export const seaLevel = lowland - 5.33;
-const half = TILE / 2;
-const mid = -2.4;
-const sizeX = (width / TILE - 1) / 2,
-  sizeZ = (height / TILE - 1) / 2;
-const heights = new Map<number, number>();
-const key = (i: number, j: number) => i + 64 * j;
-const peak = (d: number) => (d >= 30 ? lowland : d >= 18 ? mid : 0);
-
-// Build sites remain level. Stagger the scarps on either side of the roads,
-// then carve two lower stream beds out of the unbuildable outer landscape.
-for (let j = -sizeZ; j <= sizeZ; j++)
-  for (let i = -sizeX; i <= sizeX; i++) {
-    const x = i * TILE,
-      z = j * TILE,
-      a = Math.abs(x),
-      b = Math.abs(z),
-      d = Math.max(a, b);
-    let y = peak(d);
-    if (d >= 15 && distToRoad(x, z) >= TILE) {
-      const sway = 2.7 * Math.sin(x * 0.29 + z * 0.23) + 1.9 * Math.cos(z * 0.42 - x * 0.17);
-      const edge = Math.max(a, b) + Math.max(0, Math.min(a, b) - 9) * 0.32 + sway;
-      y = peak(edge);
-      // Preserve the grass shoulder of the wall and the flat coastal fringe.
-      if (d === 15 && Math.min(a, b) < 9) y = 0;
-      if (b >= 33 || a >= 48) y = lowland;
-      if (a >= 39 && b < 30 && Math.hypot(a - 48, b - 20) < 9) y = mid;
-      if (b >= 33 && b <= 39 && a > 32 && Math.hypot(a - 42, b - 33) < 6 + sway) y = mid;
-      if (a >= springX - TILE && b === 0) y = lowland - 1.25;
-    }
-    if(campaign){
-      const dTown=distance(x,z);
-      y=lowland+hill(x,z)*2.1;
-      if(!survey){
-        if(dTown<=15)y=0;
-        else if(dTown===18)y=mid;
-        else if(distToRoad(x,z)<half)y=lowland;
-      }
-      if(a>=springX-TILE && b===0)y=lowland-1.25;
-      if(streamAt(x,z))y=lowland-1.35;
-    }
-    heights.set(key(i, j), y);
-  }
-export function groundY(x: number, z: number) {
-  const i = Math.round(x / TILE),
-    j = Math.round(z / TILE);
-  if (Math.abs(i) > sizeX || Math.abs(j) > sizeZ) return lowland;
-  return heights.get(key(i, j)) ?? lowland;
-}
-export function roadY(x: number, z: number) {
-  const d = distance(x,z);
-  if(campaign)return THREE.MathUtils.clamp((d-16.5)/6,0,1)*lowland;
-  return mid * THREE.MathUtils.clamp((d - 16.5) / 3, 0, 1) + (lowland - mid) * THREE.MathUtils.clamp((d - 28.5) / 3, 0, 1);
-}
-export function surfaceY(x: number, z: number) {
-  return distToRoad(x, z) < half ? roadY(x, z) : groundY(x, z);
-}
+import { groundY, roadY, lowland, height, width, mid, sizeX, sizeZ, half, profile, tileKey } from './grade.ts';
+export { groundY, footingY, roadY, keepY, surfaceY, lowland, seaLevel, width, height, laneSurface } from './grade.ts';
 
 // A run of cliffs shares its endpoints with the lawn. Each cross section
 // varies in width, break height and slope, much like the outer shoreline.
@@ -195,15 +137,20 @@ export function terraces(map: THREE.Texture) {
     uv: number[] = [],
     rock = new Kit(),
     facesBuilder = escarpments(rock);
+  const bed = (x: number, z: number) => {
+    const t = profile.get(tileKey(x, z));
+    if (t && !t.bridge) return Math.min(t.y, t.start, t.end) - 0.08;
+    return groundY(x, z);
+  };
   for (let j = -sizeZ; j <= sizeZ; j++)
     for (let i = -sizeX; i <= sizeX; i++) {
       const x = i * TILE,
         z = j * TILE,
         y = groundY(x, z);
       const road = !survey && distToRoad(x, z) < half;
-      const bridge = road && spanAt(x,z);
-      const ramp = road && (campaign?[18,21]:[18,30]).includes(distance(x,z));
-      const floor = !campaign && bridge ? y - 1.95 : y;
+      const bridge = road && spanAt(x, z);
+      const ramp = !campaign && road && [18, 30].includes(distance(x, z));
+      const floor = !campaign && bridge ? y - 1.95 : bed(x, z);
       for (const [dx, dz] of [
         [-1, -1],
         [-1, 1],
@@ -217,7 +164,9 @@ export function terraces(map: THREE.Texture) {
         pos.push(u, ramp ? roadY(u, v) - 0.08 : floor, v);
         uv.push(0.5 + u / width, 0.5 - v / height);
       }
-      if(streamAt(x,z)){ rock.add(winter?0x8bdaee:0x52ced7,box(3,.1,3).translate(x,lowland-.57,z)); } else if (bridge) {
+      if (streamAt(x, z)) {
+        rock.add(winter ? 0x8bdaee : 0x52ced7, box(3, 0.1, 3).translate(x, lowland - 0.57, z));
+      } else if (bridge) {
         rock.add(0x50cad9, box(3, 0.09, 3).translate(x, floor + 1.29, z));
       }
       for (let n = 0; n < 4; n++) {
@@ -226,8 +175,8 @@ export function terraces(map: THREE.Texture) {
           dz = Math.round(Math.cos(turn));
         const nx = x + dx * TILE,
           nz = z + dz * TILE;
-        const pit = !campaign && spanAt(nx,nz);
-        const bottom = groundY(nx, nz) - (pit ? 1.95 : 0);
+        const pit = !campaign && spanAt(nx, nz);
+        const bottom = bed(nx, nz) - (pit ? 1.95 : 0);
         if (floor <= bottom || Math.abs(nx) > width / 2 || Math.abs(nz) > height / 2) continue;
         facesBuilder.edge(x, z, dx, dz, floor, bottom, road || distToRoad(nx, nz) < half);
         if (!road) facesBuilder.corner(x, z, dx + dz, dz - dx, floor);
@@ -248,6 +197,7 @@ export function terraces(map: THREE.Texture) {
 
 export function roadWorks() {
   const k = new Kit();
+  let used = false;
   for (const lane of LANES) {
     for (let i = 1; i < lane.pts.length; i++) {
       const [x, z] = lane.pts[i - 1],
@@ -262,22 +212,29 @@ export function roadWorks() {
         const y0 = roadY(u - dx * 0.1875, v - dz * 0.1875),
           y1 = roadY(u + dx * 0.1875, v + dz * 0.1875);
         const at = (g: THREE.BufferGeometry, y: number) => g.rotateY(turn).translate(u, y, v);
-        if (y1 > y0 + 0.01) {
-          const base = campaign ? lowland : y1 > mid ? mid : lowland;
-          k.add(j % 0.75 ? 0xe0c8b7 : 0xf6e3cd, at(box(3, y1 - base + 0.15, 0.375), (y1 + base) / 2 - 0.055));
-          for (const s of [-1, 1]) k.add(0xfff2e2, at(box(0.19, 0.57, 0.375).translate(s * 1.41, 0, 0), y1 - 0.19));
+        if (y1 > y0 + 0.01 || (campaign && y0 > y1 + 0.01)) {
+          used = true;
+          const top = Math.max(y0, y1),
+            base = campaign ? lowland - 0.15 : y1 > mid ? mid : lowland;
+          k.add(j % 0.75 ? 0xe0c8b7 : 0xf6e3cd, at(box(3, top - base + 0.15, 0.375), (top + base) / 2 - 0.055));
+          for (const s of [-1, 1]) k.add(0xfff2e2, at(box(0.19, 0.57, 0.375).translate(s * 1.41, 0, 0), top - 0.19));
         }
         const crossing = Math.abs(u) === 36 ? Math.abs(v) : Math.abs(v) === 27 ? Math.abs(u) : Infinity;
-        if (campaign ? spanAt(Math.round(u/TILE)*TILE, Math.round(v/TILE)*TILE) : crossing < 4.5) {
+        if (campaign ? spanAt(Math.round(u / TILE) * TILE, Math.round(v / TILE) * TILE) : crossing < 4.5) {
+          used = true;
           k.add(j % 0.75 ? 0xf09a65 : 0xe68758, at(box(2.16, 0.24, 0.353), y0 - 0.05));
           for (const s of [-1, 1]) {
             k.add(0xae563c, at(box(0.11, 0.13, 0.375).translate(s * 1.02, 0, 0), y0 + 0.54));
-            if (j % 1.5 === 0) k.add(0xad593f, at(box(0.19, 2.83, 0.19).translate(s * 1.02, 0, 0), y0 - 0.59));
+            if (j % 1.5 === 0) {
+              const depth = campaign ? y0 - lowland : 0;
+              k.add(0xad593f, at(box(0.19, 2.83 + depth, 0.19).translate(s * 1.02, 0, 0), y0 - 0.59 - depth / 2));
+            }
           }
         }
       }
     }
   }
+  if (!used) return new THREE.Group();
   const mesh = new THREE.Mesh(k.joined(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;

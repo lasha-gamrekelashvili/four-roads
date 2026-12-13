@@ -52,7 +52,7 @@ function income(g: Sim) {
       r
         .income()
         .map((n, i) => amount(i, n))
-        .join(' ') + '<br>Build woodcutters, quarries or farms. Assign workers in People to increase production.',
+        .join(' ') + '<br>Match woodcutters to trees, quarries to rocks and farms to fields for +50%. Beyond 5 tiles from the keep, leave 2 tiles between matching workshops for double yield. Assign workers in People.',
     );
     html += '<div class="links">' + jump(4, 'Harbor') + jump(2, 'People') + jump(3, 'Study') + '</div>';
   }
@@ -76,7 +76,7 @@ function basics(g: Sim) {
       ? entry(
           portrait('keep', g.realm.tier),
           'Grow your kingdom',
-          'Build workshops near resources. Use People to assign workers and Harbor to trade. Check Town for your next keep upgrade.',
+          'Tap land and choose Village. Grow up to 5 tiles at a time. Tap a purple diamond on the minimap to find your next plot. Build within 2 tiles to restore a landmark.',
         )
       : '') +
     entry(

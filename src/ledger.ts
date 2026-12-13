@@ -1,19 +1,7 @@
 import { escapeText } from './voyage.ts';
 import type { Sim } from './sim.ts';
 import { LANES } from './map.ts';
-import {
-  benefits,
-  choices,
-  costs,
-  crafts,
-  discoveries,
-  goods,
-  milestones,
-  ports,
-  research,
-  stages,
-  treasures,
-} from './realm.ts';
+import { benefits, choices, costs, crafts, goods, milestones, ports, research, stages } from './realm.ts';
 import { mark, amount, waves, badges, coin } from './marks.ts';
 import { portrait } from './portraits.ts';
 
@@ -121,7 +109,8 @@ export function councilPage(g: Sim, tab: number, distance: number) {
     if (news) html += note(escapeText(news));
   } else if (tab === 1) {
     html += note(
-      portrait('arrow') + '<span><b>For towers</b>, select grass or a wall on the map. Spend gold to build.</span>',
+      mark('explore') +
+        '<span>Tap land for towers or village buildings. Grow toward purple diamonds to restore landmarks.</span>',
     );
     html += row(
       portrait('gate'),
@@ -136,7 +125,7 @@ export function councilPage(g: Sim, tab: number, distance: number) {
       '<div class="gaterow">' +
       LANES.map((l, i) => {
         const built = r.gates[i],
-          blocked = r.gateSlots(i, distance).some((s) => s == null || r.reserved(s) || g.towerAt(s));
+          blocked = r.gateBlocked(g, i, distance);
         const sub = built ? 'View' : blocked ? 'Blocked' : 'Build';
         return button(
           'gate',
@@ -159,6 +148,9 @@ export function councilPage(g: Sim, tab: number, distance: number) {
       '+22% tower speed within 10 paces',
       'Freeze one group beside a road. Single use.',
     ];
+    html += note(
+      '<span>Homes and workshops extend your village by 5 tiles. Fresh resource sites beyond the keep can yield double.</span>',
+    );
     html += crafts
       .map((n, i) =>
         row(
@@ -179,7 +171,7 @@ export function councilPage(g: Sim, tab: number, distance: number) {
     html +=
       settlers() +
       note(
-        '<span>Use − or + to move workers. Nearby resources boost output by 50%. Each upgrade costs' +
+        '<span>Use − or + to move workers. Nearby resources add 50%. A fresh district can earn double. Each upgrade costs' +
           bill([35, 20]) +
           '</span>',
       );
@@ -230,25 +222,5 @@ export function councilPage(g: Sim, tab: number, distance: number) {
       })
       .join('');
   } else if (tab === 4) html += harbor(g);
-  else {
-    html += note(
-      mark('explore') +
-        '<span>Purple diamonds on the minimap mark landmarks. Scout once for a reward.' +
-        bill([0, 0, 25]) +
-        '</span>',
-    );
-    html += r.finds
-      .map((site, i) => {
-        const done = r.scouted.includes(site);
-        return row(
-          done ? mark('check') : mark('explore'),
-          discoveries[i],
-          done ? treasures[i] : 'Unexplored',
-          spot(site, discoveries[i]) +
-            button('scout', done ? 'Found' : 'Scout', site, !ok || done || r.stock[2] < 25, 'Scout ' + discoveries[i]),
-        );
-      })
-      .join('');
-  }
   return html;
 }

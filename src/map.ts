@@ -54,14 +54,7 @@ export const LANES: Lane[] = campaign ? routes(centerX,centerZ).map((pts,i)=>lan
 /** Where each road passes through the inner wall, in the same order as LANES. */
 export const GATES: Pt[] = directions.map(([dx,dz])=>[centerX+dx*RING,centerZ+dz*RING]);
 export function streamAt(x:number,z:number){
- return wet(x,z) && (survey || distance(x,z)>22);
-}
-// Road vertices lie exactly on tile boundaries. Either adjacent stream tile
-// can own a bridge there. Sample both sides across the road's width.
-export function bridgeVertex(x:number,z:number){
- for(const dx of [-.01,.01])for(const dz of [-.01,.01])
-  if(spanAt(Math.round((x+dx)/TILE)*TILE,Math.round((z+dz)/TILE)*TILE))return true;
- return false;
+ return wet(x,z);
 }
 export function spanAt(x:number,z:number){
  return campaign?streamAt(x,z)&&distToRoad(x,z)<TILE/2:
@@ -105,7 +98,9 @@ function siteFor(x: number, z: number): Site | null {
   }
   if (!survey && distance(x,z) <= TILE) return null; // the keep
   if (!survey && distToRoad(x, z) < TILE) return null;
-  if (streamAt(x,z)) return null;
+  // Keep historical site numbers stable for saves made when the inner streams
+  // were filled. These slots can support existing buildings and bridge pylons.
+  if (streamAt(x,z) && (survey || distance(x,z)>22)) return null;
   if (ax >= springX - TILE && az <= TILE) return null;
   if (ax >= springX - TILE && az >= 18 && az <= 30) return null;
   if (LANES.some(({pts}) => Math.hypot(x - pts[0][0], z - pts[0][1]) < 5)) return null;

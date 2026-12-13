@@ -1,4 +1,4 @@
-import { SITES, LANES, centerX, centerZ, siteAt, TILE, poseAt, distToRoad } from './map.ts';
+import { SITES, LANES, centerX, centerZ, siteAt, TILE, poseAt, distToRoad, streamAt } from './map.ts';
 import { deposit, expedition, ratings, resources, noise, distance, directions } from './world.ts';
 import type { Sim } from './sim.ts';
 import type { Group } from './config.ts';
@@ -96,6 +96,17 @@ export function nearResource(i: number, kind: number) {
       }
   return null;
 }
+// Links are counted in plots (including diagonal neighbours), in the same
+// square grid as placement. Roads and defensive structures do not settle land.
+export const REACH = 5;
+export const CLAIM = 2;
+export const plotDistance = (a: number, b: number) => {
+  const p = SITES[a],
+    q = SITES[b];
+  return Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z)) / TILE;
+};
+export const fromTown = (i: number) => distance(SITES[i].x, SITES[i].z) / TILE;
+
 export class Realm {
   stock = [150, 80, 60];
   tier = 1;
@@ -146,7 +157,48 @@ export class Realm {
     return this.buildings.find((b) => b.site === i);
   }
   reserved(i: number) {
-    return !!this.at(i) || this.finds.includes(i);
+    return !!this.at(i) || this.finds.includes(i) || streamAt(SITES[i].x, SITES[i].z);
+  }
+  reach(i: number) {
+    let d = fromTown(i);
+    for (const b of this.buildings) if (b.kind < 4) d = Math.min(d, plotDistance(i, b.site));
+    for (const site of this.scouted) d = Math.min(d, plotDistance(i, site));
+    return d;
+  }
+  // Name the next landmark as the player approaches it, then restore it
+  // by actually founding a household or workshop in its neighbourhood.
+  discoveryAt(i: number) {
+    return this.finds.findIndex((site) => !this.scouted.includes(site) && plotDistance(i, site) <= CLAIM);
+  }
+  nextPlot(g: Sim, target: number) {
+    let best = -1,
+      score = Infinity;
+    for (let i = 0; i < SITES.length; i++) {
+      const d = plotDistance(i, target);
+      if (d > score || this.reserved(i) || g.towerAt(i)) continue;
+      const reach = this.reach(i);
+      if (reach > REACH) continue;
+      const value =
+        Math.max(CLAIM, d) + reach * 0.08 + Math.hypot(SITES[i].x - SITES[target].x, SITES[i].z - SITES[target].z) * 0.002;
+      if (value < score) {
+        score = value;
+        best = i;
+      }
+    }
+    return best;
+  }
+  yieldBonus(i: number, kind: number) {
+    if (kind > 2) return 0;
+    const local = nearResource(i, kind) !== null;
+    // A second district pays for reaching a fresh resource, not for
+    // putting a row of the same workshop beside one patch.
+    if (!local) return 0;
+    if (fromTown(i) <= REACH) return 0.5;
+    for (const b of this.buildings) {
+      if (b.site === i) break;
+      if (b.kind === kind && plotDistance(i, b.site) <= 2) return 0.5;
+    }
+    return 1;
   }
   pay(wood: number, stone: number, food = 0) {
     if (this.stock[0] < wood || this.stock[1] < stone || this.stock[2] < food) return false;
@@ -157,7 +209,7 @@ export class Realm {
   }
   output(b: Structure) {
     if (b.kind > 2) return 0;
-    const bonus = nearResource(b.site, b.kind) !== null ? 1.5 : 1;
+    const bonus = 1 + this.yieldBonus(b.site, b.kind);
     const tech = (b.kind === 0 || b.kind === 2) && this.tech.includes(b.kind) ? 2 : 1;
     return Math.round([8, 5, 7][b.kind] * b.workers * b.level * resources * bonus * tech);
   }
@@ -168,6 +220,8 @@ export class Realm {
   }
   placement(sim: Sim, kind: number, sites: number[]) {
     if (!sites.length || sites.some((i) => !SITES[i] || this.reserved(i) || sim.towerAt(i))) return 'Choose clear ground.';
+    if (kind < 4 && sites.some((i) => this.reach(i) > REACH))
+      return 'Build within 5 tiles of your keep, village or restored landmark.';
     if (kind === 6 && sites.some((i) => distToRoad(SITES[i].x, SITES[i].z) > 3)) return 'Place a rune beside a road.';
     const [wood, stone] = costs[kind];
     return this.stock[0] < wood * sites.length || this.stock[1] < stone * sites.length ? 'Not enough timber or stone.' : '';
@@ -195,6 +249,11 @@ export class Realm {
     if (!this.pay(wood * unique.length, stone * unique.length)) return 'Not enough timber or stone.';
     for (const site of unique)
       this.buildings.push({ kind, site, workers: kind < 3 && this.available > 0 ? 1 : 0, level: 1 });
+    if (kind < 4)
+      for (const site of unique) {
+        const n = this.discoveryAt(site);
+        if (n >= 0) this.explore(sim, this.finds[n]);
+      }
     this.refreshWalls();
     this.revision++;
     return '';
@@ -219,14 +278,12 @@ export class Realm {
     const [dx, dz] = directions[lane];
     return [-3, 3].map((j) => siteAt(centerX + dx * offset + dz * j, centerZ + dz * offset + dx * j)!);
   }
+  gateBlocked(sim: Sim, lane: number, offset: number) {
+    return this.gateSlots(lane, offset).some((i) => i == null || this.at(i) || this.finds.includes(i) || sim.towerAt(i));
+  }
   gate(sim: Sim, lane: number, offset: number) {
     const sites = this.gateSlots(lane, offset);
-    if (
-      sim.phase !== 'build' ||
-      ![9, 12].includes(offset) ||
-      this.gates[lane] ||
-      sites.some((i) => i == null || this.reserved(i) || sim.towerAt(i))
-    )
+    if (sim.phase !== 'build' || ![9, 12].includes(offset) || this.gates[lane] || this.gateBlocked(sim, lane, offset))
       return 'Both sides of the entrance must be clear.';
     if (!this.pay(22, 10)) return 'A gate costs 22 timber and 10 stone.';
     const g = sim.gates[lane];
@@ -273,7 +330,13 @@ export class Realm {
     this.population += n;
   }
   explore(g: Sim, i: number) {
-    if (!this.finds.includes(i) || this.scouted.includes(i) || !this.pay(0, 0, 25)) return false;
+    if (
+      g.phase !== 'build' ||
+      !this.finds.includes(i) ||
+      this.scouted.includes(i) ||
+      !this.buildings.some((b) => b.kind < 4 && plotDistance(i, b.site) <= CLAIM)
+    )
+      return false;
     this.scouted.push(i);
     const n = this.finds.indexOf(i);
     if (n === 0) g.mods.dmgAll += 0.1;

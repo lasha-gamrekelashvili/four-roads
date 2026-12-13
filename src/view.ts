@@ -1,9 +1,10 @@
+import {REACH} from './realm.ts';
 import { portraitRenderer } from './portraits.ts';
 import { fingerOffset, type Pair } from './touch.ts';
 import {campaign,survey,founded,deposit,distance as fromKeep,eastLimit,southLimit,noise} from './world.ts';
 import {Village,SurveyMarker} from './village.ts';
 import { coastLife } from './harbor.ts';
-import {width,height,groundY,roadY,surfaceY,lowland,terraces,roadWorks} from './relief.ts';
+import {width,height,groundY,footingY,keepY,laneSurface,roadY,surfaceY,lowland,terraces,roadWorks} from './relief.ts';
 import { palette } from './island-theme.ts';
 import { pine, crag } from './forest.ts';
 import { Ink } from './ink.ts';
@@ -21,7 +22,7 @@ import { meadow, trail, wildflowers, snowfall } from './landscape.ts';
 import { warmUp } from './assets.ts';
 import { ENEMIES, ENEMY_ORDER, TOWERS } from './config.ts';
 import type { EnemyId, TowerId } from './config.ts';
-import {centerX,centerZ,bridgeVertex, GATES, LANES, MAP_H, MAP_W, RING, ROAD_W, SITES, TILE, WALL_H, distToRoad, mulberry32, siteAt } from './map.ts';
+import {centerX,centerZ, GATES, LANES, MAP_H, MAP_W, RING, ROAD_W, SITES, TILE, WALL_H, distToRoad, mulberry32, siteAt } from './map.ts';
 import { PLANKS, cornerModel, gateModel, keepModel, palisadeModel, stoneWallModel } from './castle.ts';
 import { mat } from './kit.ts';
 import { enemyGeometry, raiderMaterial, raiderShadow } from './raiders.ts';
@@ -59,7 +60,7 @@ export interface Highlight {
 }
 
 /** Height a building stands at on this site. */
-const siteY = (i:number) => groundY(SITES[i].x,SITES[i].z)+(SITES[i].kind === "ground"?0:WALL_H)+.04;
+const siteY = (i:number) => footingY(SITES[i].x,SITES[i].z)+(SITES[i].kind === "ground"?0:WALL_H)+.04;
 
 export class View {
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 740);
@@ -211,25 +212,7 @@ export class View {
     const map = trail();
     LANES.forEach((lane, i) => {
       const m = new THREE.MeshLambertMaterial({ map, color: ROAD_SHUT.clone() });
-      const parts: THREE.BufferGeometry[] = [];
-      for (let p = 1; p < lane.pts.length; p++) {
-        const [ax, az] = lane.pts[p - 1];
-        const [bx, bz] = lane.pts[p];
-        const len = Math.hypot(bx - ax, bz - az);
-        parts.push(new THREE.PlaneGeometry(ROAD_W, len,1,Math.round(len/.375)).rotateX(-Math.PI / 2).rotateY(Math.atan2(bx - ax, bz - az)).translate((ax + bx) / 2, 0, (az + bz) / 2));
-        parts.push(new THREE.CircleGeometry(ROAD_W / 2, 16).rotateX(-Math.PI / 2).translate(bx, 0, bz));
-      }
-      const geometry = mergeGeometries(parts);
-      const { position, uv } = geometry.attributes;
-      for (let j = 0; j < position.count; j++) {
-        const x=position.getX(j), z=position.getZ(j);
-        // The chalk trail disappears underneath the timber deck.
-        const onSpan = campaign ? bridgeVertex(x,z) : (Math.abs(Math.abs(x)-36)<=1.5 && Math.abs(z)<4.5) ||
-          (Math.abs(Math.abs(z)-27)<=1.5 && Math.abs(x)<4.5);
-        position.setY(j, roadY(x,z)-(onSpan ? 1.5 : 0));
-        uv.setXY(j, (position.getX(j) + 2.77 + position.getZ(j) * .08) / 6, (position.getZ(j) + 3.18 - position.getX(j) * .06) / 6);
-      }
-      geometry.computeVertexNormals();
+      const geometry = founded ? laneSurface(i) : this.classicRoad(lane);
       const road = new THREE.Mesh(geometry, m);
       road.position.y = 0.03;
       road.receiveShadow = true;
@@ -243,6 +226,29 @@ export class View {
       this.portals.push(portal);
       this.scene.add(portal.root);
     });
+  }
+
+  private classicRoad(lane:typeof LANES[number]){
+    const parts: THREE.BufferGeometry[] = [];
+    for (let p = 1; p < lane.pts.length; p++) {
+      const [ax, az] = lane.pts[p - 1];
+      const [bx, bz] = lane.pts[p];
+      const len = Math.hypot(bx - ax, bz - az);
+      parts.push(new THREE.PlaneGeometry(ROAD_W, len,1,Math.round(len/.375)).rotateX(-Math.PI / 2).rotateY(Math.atan2(bx - ax, bz - az)).translate((ax + bx) / 2, 0, (az + bz) / 2));
+      parts.push(new THREE.CircleGeometry(ROAD_W / 2, 16).rotateX(-Math.PI / 2).translate(bx, 0, bz));
+    }
+    const geometry = mergeGeometries(parts);
+    const { position, uv } = geometry.attributes;
+    for (let j = 0; j < position.count; j++) {
+      const x=position.getX(j), z=position.getZ(j);
+      // The chalk trail disappears underneath the timber deck.
+      const onSpan = (Math.abs(Math.abs(x)-36)<=1.5 && Math.abs(z)<4.5) ||
+        (Math.abs(Math.abs(z)-27)<=1.5 && Math.abs(x)<4.5);
+      position.setY(j, roadY(x,z)-(onSpan ? 1.5 : 0));
+      uv.setXY(j, (position.getX(j) + 2.77 + position.getZ(j) * .08) / 6, (position.getZ(j) + 3.18 - position.getX(j) * .06) / 6);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
   }
 
   private buildScenery(): void {
@@ -338,13 +344,28 @@ export class View {
     const corner = pick.kind === 'site' && SITES[pick.i].kind === 'corner';
     const hit = new THREE.Mesh(corner ? CORNER_HIT : HIT_GEO);
     if (corner) w = d = 4.52;
-    hit.position.set(x, groundY(x,z), z);
+    hit.position.set(x, pick.kind==='gate'?roadY(x,z):footingY(x,z), z);
     hit.scale.set(w, h, d);
     hit.visible = false;
     hit.userData.pick = pick;
     this.hitBoxes.push(hit);
     this.scene.add(hit);
     return hit;
+  }
+
+  // Leave a recognisable resource at the centre of a roadside plot
+  // without letting full-size crags and pines hide the footpath.
+  private landscape(sim: Sim, edges: Set<number>): void {
+    const r = sim.realm!;
+    const occupied = new Set([...r.buildings.map(b => b.site), ...r.finds, ...sim.towers.map(t => t.spot)]);
+    const trim = new THREE.Vector3(.46, .53, .46);
+    for (const [site, plants] of this.plants) {
+      for (const p of plants) {
+        const m = occupied.has(site) ? GONE : edges.has(site) ? MTX.copy(p.m).scale(trim) : p.m;
+        p.mesh.setMatrixAt(p.i, m);
+        p.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
   }
 
   private clearPlants(site: number): void {
@@ -397,7 +418,7 @@ export class View {
         this.scene.add(v.root);
       }
       const jolt = g.shake > 0 ? Math.sin(this.march * 60 + i) * 0.07 : 0;
-      v.root.position.set(g.x + jolt, 0, g.z + jolt);
+      v.root.position.set(g.x + jolt, roadY(g.x,g.z), g.z + jolt);
 
     });
   }
@@ -529,7 +550,7 @@ export class View {
     const overview = this.overviewDistance;
     const distance = THREE.MathUtils.lerp(dist, overview, mix);
     const seaBias = THREE.MathUtils.smoothstep(fromKeep(x,z), 14, 34);
-    const y = THREE.MathUtils.lerp(lowland*seaBias, -2.8, mix);
+    const y = THREE.MathUtils.lerp(THREE.MathUtils.lerp(keepY,lowland,seaBias), -2.8, mix);
     const tx = x + jx - centerX*mix, tz = z + jz + mix * (6-centerZ);
     this.camera.position.set(tx + Math.sin(yaw)*Math.cos(tilt)*distance, y + Math.sin(tilt)*distance, tz + Math.cos(yaw)*Math.cos(tilt)*distance);
     this.camera.lookAt(tx, y, tz);
@@ -599,8 +620,9 @@ export class View {
 
     this.readEvents(sim);
     this.drawWorldState(sim, hl);
+    this.drawReach(sim);
     if(!survey)this.drawWalls(sim);
-    if(sim.realm)this.village?.update(sim,this.reduced.matches?0:this.march,i=>this.clearPlants(i));
+    if(sim.realm)this.village?.update(sim,this.reduced.matches?0:this.march,edges=>this.landscape(sim,edges));
     this.drawTowers(sim, dt);
     this.drawEnemies(sim);
     this.drawShots(sim);
@@ -905,12 +927,64 @@ export class View {
     this.bolts.instanceMatrix.needsUpdate = true;
   }
 
+  showReach=false;
+  private lots?: THREE.InstancedMesh;
+  private lotsKey='';
+  private drawReach(sim:Sim){
+    if(this.lots)this.lots.visible=this.showReach;
+    const r=sim.realm;
+    if(!this.showReach || !r)return;
+    const key=r.revision+':'+sim.towers.length;
+    if(this.lots && key===this.lotsKey)return;
+    this.lotsKey=key;
+    if(!this.lots){
+      this.lots=new THREE.InstancedMesh(new THREE.PlaneGeometry(2.81,2.81).rotateX(-Math.PI/2),
+        new THREE.MeshBasicMaterial({transparent:true,opacity:.31,depthWrite:false}),SITES.length);
+      this.lots.frustumCulled=false;
+      this.scene.add(this.lots);
+    }
+    const color=new THREE.Color();
+    let n=0;
+    for(let i=0;i<SITES.length;i++){
+      if(r.reach(i)>REACH||r.reserved(i)||sim.towerAt(i))continue;
+      const {x,z}=SITES[i];
+      this.lots.setMatrixAt(n,MTX.makeTranslation(x,groundY(x,z)+.038,z));
+      this.lots.setColorAt(n++,color.setHex(r.discoveryAt(i)>=0?0xbb80ff:0x4ce6cb));
+    }
+    this.lots.count=n;
+    this.lots.instanceMatrix.needsUpdate=true;
+    if(this.lots.instanceColor)this.lots.instanceColor.needsUpdate=true;
+  }
+
   construction: {sites: number[]; ok: boolean; label: string; blocked?: number[]} | null=null;
 
   private drawOverlay(sim: Sim, dt: number, hl: Highlight): void {
     const c = this.overlay;
     c.clearRect(0, 0, innerWidth, innerHeight);
     const build=this.construction;
+    // Show the actual street route, including joins with existing paths,
+    // before the player spends any timber on this plot.
+    if (this.showReach && sim.realm && this.village) {
+      const site = hl.selected?.kind === 'site' ? hl.selected.i : build?.sites[0];
+      if (site != null && sim.realm.reach(site) <= REACH && !sim.realm.reserved(site) && !sim.towerAt(site)) {
+        const path = this.village.preview(site);
+        c.save();
+        c.beginPath();
+        for (const { x, y, z } of path) {
+          const p = this.project(x, .28 + y - surfaceY(x,z), z);
+          c.lineTo(p.x, p.y);
+        }
+        c.lineCap = c.lineJoin = 'round';
+        c.lineWidth = 6;
+        c.strokeStyle = '#723e29ad';
+        c.stroke();
+        c.lineWidth = 3;
+        c.setLineDash([5, 6]);
+        c.strokeStyle = '#ffdf85';
+        c.stroke();
+        c.restore();
+      }
+    }
     if(build?.sites.length){
       c.save();
 

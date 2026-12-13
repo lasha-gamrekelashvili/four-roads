@@ -1,4 +1,4 @@
-import {groundY} from './relief.ts';
+import {footingY} from './relief.ts';
 import * as THREE from 'three';
 import { SITES, WALL_H } from './map.ts';
 import type { Pick } from './view.ts';
@@ -76,7 +76,7 @@ export class SiteFocus {
     mesh.material.map = corner ? this.round : this.square;
     mesh.rotation.y = wall ? s.out : 0;
     mesh.scale.set(corner ? 3.5 : wall ? 2.44 : 3, 1, corner ? 3.5 : wall ? 1.64 : 3);
-    mesh.position.set(s.x, groundY(s.x,s.z)+(corner ? WALL_H + 0.085 : wall ? WALL_H + 0.045 : 0.055), s.z);
+    mesh.position.set(s.x, footingY(s.x,s.z)+(corner ? WALL_H + 0.085 : wall ? WALL_H + 0.045 : 0.055), s.z);
     if (wall) mesh.translateZ(-0.12);
   }
 }

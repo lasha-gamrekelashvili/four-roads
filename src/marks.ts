@@ -35,7 +35,7 @@ export function mark(id: keyof typeof paths) {
     '"/></svg>'
   );
 }
-export const tabIcons = [mark('town'), mark('build'), mark('people'), mark('study'), mark('ship'), mark('explore')];
+export const tabIcons = [mark('town'), mark('build'), mark('people'), mark('study'), mark('ship')];
 export function amount(i: number, qty: number, short = false) {
   const name = ['timber', 'stone', 'food', 'gold'][i];
   return (

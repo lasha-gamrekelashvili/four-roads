@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 const page = { search: '' };
 Object.defineProperty(globalThis, 'location', { value: page });
+// A live game imports one map for its lifetime. Load fresh instances for
+// three sites bordering the same stream at different elevations.
+if (process.argv[2] === 'river') {
+  const [x, z, level] = process.argv.slice(3).map(Number);
+  page.search = '?kingdom=5651087&rivers=many&x=' + x + '&z=' + z;
+  const { groundY, keepY, lowland, grades } = await import('../src/grade.ts');
+  const { founded, hill, wet } = await import('../src/world.ts');
+  const { SITES, streamAt } = await import('../src/map.ts');
+  const { Sim } = await import('../src/sim.ts');
+  const sim = new Sim(5);
+  assert.ok(founded);
+  assert.equal(keepY, lowland + level * 2.1);
+  assert.ok(grades.some((road) => road[1].bridge));
+  for (const road of grades) {
+    assert.equal(road[0].y, keepY);
+    for (let j = 1; j < road.length; j++) assert.equal(road[j - 1].end, road[j].start);
+  }
+  let stream = 0;
+  for (const [i, s] of SITES.entries()) {
+    assert.equal(streamAt(s.x, s.z), wet(s.x, s.z));
+    if (wet(s.x, s.z)) {
+      stream++;
+      assert.ok(groundY(s.x, s.z) < lowland);
+      assert.ok(sim.realm!.reserved(i));
+      assert.ok(!sim.build(i, 'arrow'));
+    } else assert.equal(groundY(s.x, s.z), lowland + hill(s.x, s.z) * 2.1);
+  }
+  assert.ok(stream);
+  process.exit(0);
+}
+for (const pos of [
+  [-21, 12, 0],
+  [-15, -9, 1],
+  [21, -3, 2],
+])
+  execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'river', ...pos.map(String)], { stdio: 'inherit' });
+console.log('Lowland, hillside and summit keeps preserve the river and have continuous roads.');
 let checked = 0;
 for (const size of ['small', 'medium', 'large'])
   for (const rivers of ['one', 'many', 'dry']) {
@@ -62,8 +101,65 @@ const wall = at(36, -6);
 assert.equal(r.build(g, 4, [wall, at(36, -3), at(39, -6)]), '');
 assert.equal(SITES[wall].kind, 'corner');
 assert.ok(g.build(wall, 'arrow'));
-assert.ok(r.explore(g, r.finds[0]));
+// Distant landmarks cannot be bought remotely. A chain of real homes
+// reaches them and claims each reward once, without a scouting fee.
 assert.ok(!r.explore(g, r.finds[0]));
+const frontier = new Sim(seedNumber);
+const land = frontier.realm!;
+land.stock = [10000, 10000, 50];
+const target = land.finds[0];
+const remote = SITES.findIndex((s, i) => !land.reserved(i) && land.reach(i) > 5);
+assert.match(land.build(frontier, 3, [remote]), /within 5 tiles/);
+assert.equal(land.buildings.length, 0);
+let steps = 0;
+while (!land.scouted.includes(target)) {
+  const plot = land.nextPlot(frontier, target);
+  assert.ok(plot >= 0 && ++steps <= 12);
+  assert.equal(land.build(frontier, 3, [plot]), '');
+}
+assert.equal(land.stock[2], 50);
+assert.ok(!land.explore(frontier, target));
+assert.equal(frontier.mods.dmgAll, 1.1);
+const { streetPlan } = await import('../src/streets.ts');
+const plan = streetPlan(frontier);
+assert.equal(plan.paths.size, steps + land.scouted.length);
+assert.ok(plan.stretches.length > 0);
+const fresh = SITES.findIndex((s, i) => !land.reserved(i) && land.reach(i) <= 5 && land.yieldBonus(i, 0) === 1);
+assert.ok(fresh >= 0);
+const path = plan.preview(fresh);
+assert.ok(path.length > 1);
+assert.ok(!plan.paths.has(fresh));
+const before = land.income()[0];
+assert.equal(land.build(frontier, 0, [fresh]), '');
+assert.deepEqual(streetPlan(frontier).paths.get(fresh), path);
+assert.equal(land.income()[0] - before, 16);
+const timber = land.stock[0];
+land.harvest(frontier);
+assert.equal(land.stock[0] - timber, before + 16);
+const { plotDistance } = await import('../src/realm.ts');
+const neighbour = SITES.findIndex(
+  (s, i) => !land.reserved(i) && plotDistance(i, fresh) === 1 && land.yieldBonus(i, 0) === 0.5,
+);
+assert.ok(neighbour >= 0);
+assert.equal(land.build(frontier, 0, [neighbour]), '');
+assert.equal(land.output(land.at(neighbour)!), 12);
+assert.equal(land.output(land.at(fresh)!), 16);
+const reloaded = new Sim(seedNumber);
+reloaded.restore(JSON.parse(JSON.stringify(frontier.checkpoint())));
+assert.deepEqual(reloaded.realm!.scouted, land.scouted);
+assert.deepEqual(reloaded.realm!.income(), land.income());
+assert.ok(!reloaded.realm!.explore(reloaded, target));
+console.log('Village reach, street preview, frontier harvests and landmark restoration pass after a reload.');
+const { groundY, keepY, lowland, roadY } = await import('../src/grade.ts');
+const { hill } = await import('../src/world.ts');
+assert.equal(keepY, lowland + hill(30, -12) * 2.1);
+for (const s of SITES) assert.equal(groundY(s.x, s.z), lowland + hill(s.x, s.z) * 2.1);
+for (const lane of LANES)
+  for (let d = 0.05; d < lane.len; d += 0.1) {
+    const a = poseAt(lane, d - 0.05, { x: 0, z: 0, heading: 0 });
+    const b = poseAt(lane, d + 0.05, { x: 0, z: 0, heading: 0 });
+    assert.ok(Math.abs(roadY(a.x, a.z) - roadY(b.x, b.z)) < 0.4);
+  }
 const rune = SITES.findIndex(
   (s, i) =>
     !r.reserved(i) &&

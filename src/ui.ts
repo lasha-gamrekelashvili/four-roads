@@ -1,8 +1,8 @@
 import { portrait } from './portraits.ts';
-import { mark,coin } from './marks.ts';
+import { mark,coin, amount } from './marks.ts';
 import { openGuide, type Topic } from './guide.ts';
-import {champions,traits} from './realm.ts';
-import {campaign,survey} from './world.ts';
+import {REACH,champions,traits,crafts,goods,costs,discoveries,treasures} from './realm.ts';
+import { campaign, hill, survey, wet } from './world.ts';
 import {titleButtons,saveGame,menu,dialog,closeButton} from './voyage.ts';
 import wordmark from './assets/island-logo.webp';
 import {applyIslandTheme, palette} from './island-theme.ts';
@@ -60,6 +60,10 @@ export class Ui {
 
   private sim!: Sim;
   private popKey = '';
+  villageMenu = false;
+  placeVillage?: (site: number, kind: number) => void;
+  landmark?: (site: number) => void;
+  expand?: (site: number) => void;
   private draftKey = '';
   private perkKey = '';
   private waveKey = '';
@@ -151,6 +155,12 @@ export class Ui {
       const r = mini.getBoundingClientRect();
       const x = (e.clientX - r.left - mini.clientLeft) / mini.clientWidth;
       const z = (e.clientY - r.top - mini.clientTop) / mini.clientHeight;
+      if(e.type==='pointerdown' && this.sim.realm && this.sim.phase==='build'){
+        const target=this.sim.realm.finds.filter(i=>!this.sim.realm!.scouted.includes(i)).map(i=>({
+          i,d:Math.hypot((SITES[i].x/MAP_W+.5-x)*r.width,(SITES[i].z/MAP_H+.5-z)*r.height)
+        })).sort((a,b)=>a.d-b.d)[0];
+        if(target && target.d<8){this.landmark?.(target.i);return;}
+      }
       this.view.lookAt((x - 0.5) * MAP_W, (z - 0.5) * MAP_H);
     };
     mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); jump(e); };
@@ -177,6 +187,7 @@ export class Ui {
       if (innerWidth > innerHeight) this.view.pan(Math.min(innerWidth*.22,180)*scale,-.1*innerHeight*scale);
       else this.view.pan(0,.19*innerHeight*scale);
     }
+    this.villageMenu=false;
     this.hl.selected = p;
     this.hl.preview = null;
   }
@@ -227,6 +238,7 @@ export class Ui {
     }
     const site = this.site;
     if (site === null || this.sim.towerAt(site)) return;
+    if(this.villageMenu)return;
     const type = this.buildable(site)[n - 1];
     if (type) this.popAction('build', type);
   }
@@ -237,6 +249,17 @@ export class Ui {
 
   private popAction(act: string, id?: string): void {
     const g = this.sim;
+    if (act === 'expand' && this.site !== null) {
+      this.expand?.(this.site);
+      return;
+    }
+    if (act === 'switch') {
+      this.villageMenu=id==='village';
+      this.hl.preview=null;
+      this.popKey='';
+      return;
+    }
+    if(act==='village' && this.site!==null && g.phase==='build'){this.placeVillage?.(this.site,Number(id));return;}
     if (act === 'close') { this.select(null); return; }
     if (act === 'preview' && id) { this.preview(id as TowerId); return; }
     const poor = () => this.toast('Not enough gold');
@@ -397,7 +420,8 @@ export class Ui {
       key = `t${t.id}:${t.level}:${g.gold >= (g.upgradeCost(t) ?? 0)}:${g.sellValue(t)}:${g.towers.length}:${Math.floor(t.dealt / 50)}:${g.hp}`;
       html = () => this.towerHtml(t);
     } else {
-      key = `s${site}:${g.hp}:${g.towers.length}:${this.buildable(site!).map(b => `${g.buildCost(b)}:${Math.max(0, g.buildCost(b) - g.gold)}`).join()}`;
+      if(g.phase!=='build')this.villageMenu=false;
+      key = `s${site}:${g.phase}:${this.villageMenu}:${g.realm?.revision}:${g.hp}:${g.towers.length}:${this.buildable(site!).map(b => `${g.buildCost(b)}:${Math.max(0, g.buildCost(b) - g.gold)}`).join()}`;
       html = () => this.buildHtml(site!);
     }
     if (key !== this.popKey) {
@@ -460,10 +484,32 @@ export class Ui {
     ];
   }
 
+  private villageHtml(site:number){
+    const r=this.sim.realm!, n=r.discoveryAt(site);
+    const reach=r.reach(site);
+    const message=reach>REACH?'Beyond your village. Build within 5 tiles first. <button data-act="expand">Next plot</button>':
+      n>=0?'Restore '+discoveries[n]+' · '+treasures[n]:'The gold line shows your path. Build here to reach 5 tiles farther.';
+    const rows=crafts.slice(0,4).map((name,kind)=>{
+      const price=costs[kind].map((q,i)=>q?amount(i,q,q>r.stock[i]):'').join(' ');
+      const bonus=r.yieldBonus(site,kind);
+      const output=r.output({site,kind,workers:1,level:1});
+      const detail=kind===3?'4 extra beds':('+'+output+' '+goods[kind].toLowerCase()+'/worker'+(bonus===1?' · Double yield':bonus?' · +50%':''));
+      return `<div class="plot-choice">${portrait('craft',1,kind)}<div><b>${name}</b><small>${detail}</small><small>${price}</small></div>
+      <button data-act="village" data-id="${kind}" aria-label="Build ${name}" ${r.placement(this.sim,kind,[site])?'disabled':''}>Build</button></div>`;
+    }).join('');
+    return '<div class="try">'+mark('pin')+message+'</div>'+rows+'<p class="hint">'+(r.available?'One available settler starts work automatically.':'No idle settlers. Move a worker in People.')+'</p>';
+  }
+
   private buildHtml(site: number): string {
     const g = this.sim;
     const { kind } = SITES[site];
     const title = kind === 'wall' ? `Build on the ${LANES[SITES[site].side].name.toLowerCase()} wall` : kind === 'corner' ? 'Build on the corner' : 'Build here';
+    const choices = kind==='ground' && g.realm && g.phase==='build';
+    const header=choices?`<header class="plot-tabs"><button data-act="switch" data-id="towers" aria-pressed="${!this.villageMenu}">${mark('gate')} Towers</button>
+      <button data-act="switch" data-id="village" aria-pressed="${this.villageMenu}">${mark('town')} Village</button>
+      <button class="x" data-act="close" aria-label="Close">&times;</button></header>`:
+      `<header><h2>${title}</h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>`;
+    if(choices && this.villageMenu)return header+this.villageHtml(site);
     const rows = this.buildable(site).map((id, i) => {
       const cost = g.buildCost(id);
       const repeat = g.realm && cost && id!=='mine' ? Math.max(0,g.towers.filter(t=>t.type===id).length-6) : 0;
@@ -479,7 +525,7 @@ export class Ui {
         </button></div>`;
     }).join('');
     const left = TOWER_ORDER.length - g.unlocked.size;
-    return `<header><h2>${title}</h2><button class="x" data-act="close" aria-label="Close">&times;</button></header><div class="try">${mark('view')} Select a tower to preview. Build spends gold.</div>${rows}
+    return `${header}<div class="try">${mark('view')} Select a tower to preview. Build spends gold.</div>${rows}
       ${left > 0 ? `<p class="hint">${left} more to find in upgrade drafts</p>` : ''}`;
   }
 
@@ -578,6 +624,7 @@ export class Ui {
   }
 
   private lastHeading?: number;
+  private miniTerrain?: HTMLCanvasElement;
 
   private drawMini(): void {
     const cv = $<HTMLCanvasElement>('mini');
@@ -585,8 +632,26 @@ export class Ui {
     const W = cv.width, H = cv.height, k = W / MAP_W;
     const px = (x: number) => (x + MAP_W / 2) * k, py = (z: number) => (z + MAP_H / 2) * k;
     const g = this.sim;
-    c.fillStyle = winter ? '#bed4e9' : '#bbd78b';
-    c.fillRect(0, 0, W, H);
+    // Preserve the same river crossings and hill contours when navigating
+    // to a landmark from the minimap. Geography stays fixed for a run.
+    if (!this.miniTerrain) {
+      const base = this.miniTerrain = document.createElement('canvas');
+      base.width = W;
+      base.height = H;
+      const terrain = base.getContext('2d')!;
+      const colors = winter ? ['#bed4e9', '#d6e5f1', '#edf5ff'] : ['#bbd78b', '#a5c477', '#8caf6c'];
+      terrain.fillStyle = colors[0];
+      terrain.fillRect(0, 0, W, H);
+      if (g.realm) {
+        for (let x = (TILE - MAP_W) / 2; x < MAP_W / 2; x += TILE) {
+          for (let z = (TILE - MAP_H) / 2; z < MAP_H / 2; z += TILE) {
+            terrain.fillStyle = wet(x, z) ? '#5dc9d6' : colors[hill(x, z)];
+            terrain.fillRect(px(x - TILE / 2), py(z - TILE / 2), k * TILE, k * TILE);
+          }
+        }
+      }
+    }
+    c.drawImage(this.miniTerrain, 0, 0);
     for(const s of [-1,1]){
       c.fillStyle=winter?'#a9c4df':'#a1c575';
       for(const bank of [-1,1]) c.fillRect(px(s*(springX-4.5)),py(bank*24-7.5),s*15*k,15*k);
@@ -612,15 +677,15 @@ export class Ui {
     }
     if (g.realm) {
       for (const site of g.realm.finds) {
-        if (g.realm.scouted.includes(site)) continue;
+        const restored = g.realm.scouted.includes(site);
         const s=SITES[site];
         c.save();
         c.translate(px(s.x),py(s.z));
         c.rotate(Math.PI/4);
         c.fillStyle='#fff9eb';
-        c.fillRect(-2*k,-2*k,4*k,4*k);
-        c.fillStyle='#845ead';
-        c.fillRect(-1.4*k,-1.4*k,2.8*k,2.8*k);
+        c.fillRect(-3.6*k,-3.6*k,7.2*k,7.2*k);
+        c.fillStyle=restored ? palette.teal : '#845ead';
+        c.fillRect(-2.7*k,-2.7*k,5.4*k,5.4*k);
         c.restore();
       }
     }
@@ -713,7 +778,7 @@ export class Ui {
         <p>Protect your keep for 10 waves in Classic or settle an island and survive 100 waves in Kingdom.</p>
         <div class="lesson">${portrait('arrow')}<div><b>Build towers</b><p>Select grass or a wall. Preview a tower and its range, then press Build to spend gold. Wall towers reach farther.</p></div></div>
         <div class="lesson">${portrait('gate')}<div><b>Defend a road</b><p>Check the wave bar for incoming enemies. In Kingdom, open Build and select a road to add a gate. Select the gate to repair or upgrade it.</p></div></div>
-        <div class="lesson">${portrait('craft')}<div><b>Grow a settlement</b><p>Place workshops near resources. Assign workers in People and collect their harvest after each wave. Upgrade your keep in Town from wave 6.</p></div></div>
+        <div class="lesson">${portrait('craft')}<div><b>Grow a settlement</b><p>Tap land and choose Village. Extend your paths toward purple diamonds. Build within two tiles to restore a landmark and collect its reward.</p></div></div>
         <div class="lesson">${portrait('ship')}<div><b>Earn gold</b><p>Defeat enemies, finish waves or build mines. At Harbor, send 50 timber to Oakwood for 120 gold. Tap your gold to see income.</p></div></div>
         <p class="touch-guide"><b>Camera</b> · Drag to rotate. Pan with two fingers and pinch to zoom. Tap the minimap to travel or the compass to reset the angle.</p>
       <ul class="keys">

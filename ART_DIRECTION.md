@@ -29,7 +29,7 @@ The shared palette lives in [island-theme.ts](src/island-theme.ts). [style.css](
 
 When checking new UI, try the title, guide, build options, gate repairs, upgrade draft and end screen. Check wide and narrow layouts, keyboard focus, long labels, and reduced motion. Keep important game actions readable over both bright snow and green terrain.
 
-Kingdom mode uses [seeded geography](src/world.ts) on a 45 by 31, 49 by 35 or 57 by 39 grid. Keep the coast, portals and resource markers recognizable from the survey. The chosen keep anchors the roads and terraces. Reserve warm coral, ivory and gold for the growing castle and jade roofs for the workshops. Draw the village and keep tiers in [village.ts](src/village.ts).
+Kingdom mode uses [seeded geography](src/world.ts) on a 45 by 31, 49 by 35 or 57 by 39 grid. Keep the coast, portals and resource markers recognizable from the survey. Preserve the surveyed hills and streams. The keep anchors the four roads at its actual elevation. Fit the steps and bridge decks to the terrain. Connect yards with narrower ochre paths, timber crossings and small lanterns. Use turquoise for village reach, lavender for plots that restore a landmark and a dashed gold line for the proposed street. Reserve warm coral, ivory and gold for the growing castle and jade roofs for the workshops. Draw the village and keep tiers in [village.ts](src/village.ts).
 
 ### Teaching through the interface
 
