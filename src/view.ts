@@ -1,3 +1,4 @@
+import { fingerOffset, type Pair } from './touch.ts';
 import {campaign,survey,founded,deposit,distance as fromKeep,eastLimit,southLimit,noise} from './world.ts';
 import {Village,SurveyMarker} from './village.ts';
 import { coastLife } from './harbor.ts';
@@ -178,7 +179,7 @@ export class View {
 
     this.resize();
     if(survey){
-      this.autoFrame=false;this.opening=0;
+      this.opening=0;
       this.at.dist=this.goal.dist=this.overviewDistance;
       this.at.yaw=this.goal.yaw=.17;
     }
@@ -399,7 +400,7 @@ export class View {
 
   resize(): void {
     const w = innerWidth || 1, h = innerHeight || 1;
-    const dpr = Math.min(devicePixelRatio, 1.75);
+    const dpr = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.4 : 1.75);
     this.glow.uniforms.height.value = h * dpr;
     if (this.snow) this.snow.uniforms.pixels.value = h * dpr;
     this.renderer.setPixelRatio(dpr);
@@ -410,8 +411,10 @@ export class View {
     this.overlay.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if(this.autoFrame) {
-      this.goal.dist = Math.min(MAX_DIST, Math.max(59, 60 / this.camera.aspect));
+    if(survey && this.autoFrame) {
+      this.goal.dist = this.overviewDistance;
+    } else if(this.autoFrame) {
+      this.goal.dist = this.homeDistance;
       if(this.intro) this.at.dist = this.goal.dist;
     }
   }
@@ -426,6 +429,15 @@ export class View {
     this.skipOpening();
     this.autoFrame = false;
     this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * factor, MIN_DIST, Math.max(MAX_DIST, this.overviewDistance));
+  }
+
+  // Anchor the zoom to the midpoint between the fingers. Use goal distance
+  // for both calculations so closely spaced events do not accumulate drift.
+  pinch(before: Pair, after: Pair): void {
+    const from=fingerOffset(before,this.goal.dist,innerWidth,innerHeight,FOV,TILT);
+    this.zoom(before.span/after.span);
+    const to=fingerOffset(after,this.goal.dist,innerWidth,innerHeight,FOV,TILT);
+    this.pan(from.x-to.x,from.y-to.y);
   }
 
   turn(radians: number): void {
@@ -461,7 +473,13 @@ export class View {
     this.clampGoal();
   }
 
-  home(): void {
+  private get homeDistance() { return Math.min(MAX_DIST, Math.max(59,60 / this.camera.aspect)); }
+
+  home(refit = false): void {
+    if (refit) {
+      this.autoFrame = true;
+      this.goal.dist = this.homeDistance;
+    }
     this.lookAt(HOME.x, HOME.z);
     this.resetDirection();
   }

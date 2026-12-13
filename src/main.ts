@@ -8,6 +8,8 @@ import { loadPaint } from './materials.ts';
 import { Sound } from './sound.ts';
 import './style.css';
 import './kingdom.css';
+import './mobile.css';
+import { BoardTouch } from './touch.ts';
 import { loadAssets } from './assets.ts';
 import { Sim } from './sim.ts';
 import { Ui } from './ui.ts';
@@ -60,8 +62,9 @@ const ui = new Ui(view, {
     ended = false;
   },
   fullscreen: () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen();
+    if (!document.fullscreenEnabled) return;
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    change.catch(() => ui.toast('Full screen unavailable'));
   },
 });
 ui.attach(sim);
@@ -78,19 +81,35 @@ const mouse = { x: 0, y: 0, inside: false, overUi: false, onMap: false };
 let drag: { x: number; y: number; rotate: boolean } | null = null;
 let press: { x: number; y: number } | null = null;
 
-addEventListener('resize', () => view.resize());
-function cancelPointer() { drag = null; press = null; }
+const fingers = new BoardTouch();
+function cancelPointer() { drag = null; press = null; fingers.clear(); }
+addEventListener('resize', () => { cancelPointer(); view.resize(); });
+function selectAt(x:number, y:number) {
+  const pick = view.pick(x, y);
+  if (!council?.click(pick,x,y)) ui.select(samePick(pick,ui.hl.selected) ? null : pick);
+}
+function orbit(dx:number) { view.turn(dx * Math.PI / Math.max(360, innerWidth * .48)); }
 addEventListener('blur', () => { keys.clear(); cancelPointer(); });
-canvas.addEventListener('pointercancel', cancelPointer);
-canvas.addEventListener('lostpointercapture', cancelPointer);
+function release(e: PointerEvent) {
+  if (e.pointerType === 'touch') fingers.end(e.pointerId, e.clientX, e.clientY);
+  else cancelPointer();
+}
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('lostpointercapture', release);
 document.addEventListener('mouseleave', () => { mouse.inside = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') {
+    const gesture = fingers.move(e.pointerId, e.clientX, e.clientY);
+    if (gesture?.before) view.pinch(gesture.before,gesture.after);
+    else if (gesture?.turn) orbit(gesture.turn);
+    return;
+  }
   if (!e.isPrimary) return;
   mouse.x = e.clientX;
   mouse.y = e.clientY;
-  mouse.inside = e.pointerType !== 'touch';
+  mouse.inside = true;
   mouse.overUi = !!(e.target as HTMLElement).closest?.('.ui');
   // A tap still selects a tile. Only commit to an orbit once the pointer
   // leaves the click tolerance, even when the gesture ends where it started.
@@ -101,7 +120,7 @@ addEventListener('pointermove', e => {
   if (drag) {
     const dx = drag.x - e.clientX;
     if (drag.rotate) {
-      view.turn(dx * Math.PI / Math.max(360, innerWidth * .48));
+      orbit(dx);
     } else {
       const u = view.unitsPerPixel;
       view.pan(dx * u, (drag.y - e.clientY) * u);
@@ -115,6 +134,12 @@ addEventListener('pointermove', e => {
 
 addEventListener('pointerdown', e => { if(e.target !== canvas) view.skipOpening(); }, true);
 canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') {
+    mouse.inside = false;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.begin(e.pointerId, e.clientX, e.clientY,view.skipOpening());
+    return;
+  }
   if (!e.isPrimary) return;
   const skipped = view.skipOpening();
   const rotate = e.button === 1 || (e.button === 0 && e.shiftKey);
@@ -127,10 +152,13 @@ canvas.addEventListener('pointerdown', e => {
   }
 });
 addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') {
+    if (fingers.end(e.pointerId, e.clientX, e.clientY)) selectAt(e.clientX,e.clientY);
+    return;
+  }
   if (!e.isPrimary) return;
   if (press && e.button === 0 && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) {
-    const p = view.pick(e.clientX, e.clientY);
-    if(!council?.click(p,e.clientX,e.clientY))ui.select(samePick(p, ui.hl.selected) ? null : p);
+    selectAt(e.clientX,e.clientY);
   }
   press = null;
   drag = null;
@@ -191,7 +219,8 @@ function frame(now: number): void {
   if (started && !ended) panFromInput(dt);
   view.moveCamera(dt);
   // Checked every frame, because the map can move under a still mouse.
-  ui.hl.hover = !survey && mouse.inside && mouse.onMap && !drag ? view.pick(mouse.x, mouse.y) : null;
+  const pointer = fingers.pending ?? (mouse.inside && mouse.onMap && !drag ? mouse : null);
+  ui.hl.hover = !survey && pointer ? view.pick(pointer.x,pointer.y) : null;
   canvas.style.cursor = drag ? 'grabbing' : ui.hl.hover ? 'pointer' : 'default';
 
   const running = started && !ended && !ui.paused;

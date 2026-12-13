@@ -18,7 +18,9 @@ Move over dry land inside the pale boundary to preview the four roads. Click or 
 4. Press **Start wave**. A frost rune triggers once when enemies approach it. The **Freeze** button affects the whole field. Villagers shelter during combat. Income, research and ship travel advance when you finish a wave. Waiting during planning earns nothing.
 5. Pick an upgrade. Check **Town** for visitors and keep upgrades, **Study** for research, **Harbor** for voyages and **Explore** for six landmarks. Scouting costs food and immediately reveals the reward. Keep upgrades become available at waves 6, 16, 31, 46, 66 and 86. Named champions arrive every ten waves.
 
-Drag to orbit, right-drag or use WASD to pan, and scroll to zoom. Q and E turn the view. Click the compass for north or press Space to return to the keep.
+On a phone, tap to select, drag one finger to rotate and use two fingers to pan or pinch to zoom. Tap the minimap to jump across the island, the compass to reset the angle or the castle icon to frame the keep again.
+
+On desktop, drag to orbit, right-drag or use WASD to pan, and scroll to zoom. Q and E turn the view. Click the compass for north or press Space to return to the keep.
 
 ## Saves
 
@@ -28,6 +30,7 @@ Each settlement has its own local browser save on the current site and port. **C
 
 Run `npm run dev` to serve the game and `npm run build` for the production build.
 
+- `npm run check:touch` checks taps, camera gestures, interrupted input and zoom projection.
 - `npm run check:kingdom` checks paths across nine generated islands, construction, economy, rune activation, research, save round trips and all 100 waves. The lifecycle test increases keep health so leaks cannot end it early.
 - `npm run balance:kingdom -- Coast standard` runs a simple automated player with normal health, a central keep, dry interior, and the specified seed and difficulty. Use it to compare balance changes across seeds.
 - `npm run balance -- 2` samples the Classic strategies.

@@ -1,0 +1,203 @@
+/* Keep the sea edge-to-edge and interactive surfaces inside the phone's safe area. */
+:root {
+  --phone-top: max(8px, env(safe-area-inset-top));
+  --phone-bottom: max(12px, env(safe-area-inset-bottom));
+  --phone-left: max(8px, env(safe-area-inset-left));
+  --phone-right: max(8px, env(safe-area-inset-right));
+}
+#camera-controls #recenter, .touch-guide {display:none}
+@media (pointer:coarse), (max-width:600px), (max-height:550px) and (max-width:1000px) {
+  body {overscroll-behavior:none; -webkit-user-select:none; -webkit-touch-callout:none}
+  input,select {-webkit-user-select:auto}
+  button, .season {touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+  #charter input,#charter select {font-size:16px;min-height:40px}
+  #instructions .keys,#instructions .hint,.mouse-guide,#pop kbd,#repair kbd,.card kbd {display:none}
+  .touch-guide {display:block}
+  #realm-ui .survey-help {
+    position:fixed;bottom:var(--phone-bottom);right:var(--phone-right);border-radius:15px;
+    background:#123e52ed;color:white;padding:6px 10px;font-size:12px;pointer-events:none;
+  }
+  #camera-controls #recenter {display:flex;padding:0;justify-content:center;width:42px;height:42px;border-radius:50%}
+  #camera-controls #recenter svg {fill:var(--teal);stroke-width:1;width:21px}
+  #camera-controls span {display:none}
+  #camera-controls #recenter {order:1;margin-left:6px}
+  .folio {max-width:calc(100vw - var(--phone-left) - var(--phone-right));max-height:calc(100dvh - var(--phone-top) - var(--phone-bottom) - 8px)}
+  .folio .close {width:40px;height:40px}
+  .folio section button {min-height:40px}
+  #cards .card:is(:hover,:focus-visible), .title #modal footer>*:hover {transform:none}
+}
+@media (max-width:600px), (max-height:550px) and (max-width:1000px) {
+  :root {
+    --mini-width: clamp(97px,28vw,119px);
+    --top-width: min(360px,calc(100vw - var(--phone-left) - var(--phone-right)));
+  }
+  #hud {top:var(--phone-top);left:var(--phone-left);width:var(--top-width);gap:7px}
+  #stats {display:grid;grid-template-columns:auto auto minmax(0,1fr);padding:4px 7px 6px;gap:6px;align-items:center}
+  #stats>div+div {padding-left:5px}
+  #stats small {font-size:0;gap:0}
+  #stats small svg {width:18px;height:18px}
+  #stats>div:not(:last-of-type) {grid-template-columns:auto 1fr;gap:3px;align-items:center}
+  #stats b {font-size:clamp(15px,4.2vw,18px);white-space:nowrap}
+  #stats .bar {grid-column:1/-1;width:100%;margin:0;height:4px}
+  #stats>div:last-of-type {min-width:0;grid-template-columns:minmax(0,1fr)}
+  #gates {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:0}
+  #gates button {width:100%;min-width:0;min-height:36px;padding:3px 5px;gap:2px;align-content:center}
+  #repair {grid-column:1/-1;font-size:13px;padding:5px}
+  #wave {overflow:auto;max-height:43dvh;overscroll-behavior:contain}
+  #wave .line {padding:3px 5px 5px}
+  #wavetoggle {min-height:36px;gap:5px;font-size:12px;padding:2px}
+  #wavenum {font-size:15px;white-space:nowrap}
+  #start {min-height:36px;font-size:16px;padding:6px 10px}
+  #incoming {margin:4px 7px 7px;font-size:12px}
+  #incoming .foe {font-size:11px}
+  #incoming td {padding-left:6px}
+  #perks {display:none}
+  .edge {font-size:14px;min-height:34px;padding:4px 8px;gap:5px}
+  #controls,.kingdom #controls {
+    top:auto;bottom:var(--phone-bottom);right:var(--phone-right);
+    padding:1px;flex-direction:row;gap:0
+  }
+  #controls button {min-width:42px;height:42px;font-size:0;padding:0;gap:0}
+  #controls #speed {gap:3px;padding:0 6px}
+  #speed[data-speed]::after {content:attr(data-speed) "×";font:400 15px var(--display)}
+  #controls button::before {width:17px;height:17px}
+  #map-panel,.kingdom #map-panel {
+    bottom:var(--phone-bottom);left:var(--phone-left);gap:6px;display:flex;
+    flex-direction:row-reverse;align-items:flex-end;pointer-events:none
+  }
+  #map-panel button,#mini {pointer-events:auto}
+  #mini {width:var(--mini-width);border-width:3px;border-radius:11px}
+  #camera-controls {height:auto;gap:6px}
+  #camera-controls #compass {height:45px;width:45px}
+  #camera-controls #turn-left,#camera-controls #turn-right {display:none}
+  #realm-ui #purse {
+    transform:none;gap:7px;justify-content:space-between;
+    right:var(--phone-right);left:auto;bottom:calc(var(--phone-bottom) + 109px);
+    padding:5px 7px 7px;width:var(--top-width)
+  }
+  #purse>span {grid-template-columns:auto 1fr;column-gap:3px}
+  #purse svg {display:block;width:18px;grid-row:1}
+  #purse small {font-size:10px;grid-column:1/-1;text-align:center}
+  #purse b {font-size:16px}
+  #realm-ui #city-open {padding:6px 9px;font-size:16px;min-height:38px}
+  #realm-ui #notice,#realm-ui #field {
+    left:auto;right:var(--phone-right);bottom:calc(var(--phone-bottom) + 172px);
+    transform:none;max-width:var(--top-width);padding:5px 7px 6px 11px;
+    font-size:13px;gap:9px
+  }
+  #realm-ui #notice {background:#123e52ee;color:#fff9eb;border:1px solid #fff9eb77;box-shadow:0 3px 9px #123e5233}
+  #realm-ui #notice button,#realm-ui #council header button,#pop .x {
+    width:36px;height:36px;flex-shrink:0;font-size:22px;padding:0
+  }
+  #realm-ui #field button,#ledger button,#council nav button,#council footer button {min-height:38px}
+  #realm-ui #council {
+    bottom:var(--phone-bottom);right:var(--phone-right);top:auto;
+    width:min(414px,calc(100vw - var(--phone-left) - var(--phone-right)));
+    max-height:calc(100dvh - var(--phone-top) - var(--phone-bottom));
+    padding:10px 11px;gap:9px
+  }
+  #ledger .ledger {gap:5px;flex-wrap:wrap}
+  #ledger .ledger>div {min-width:104px;overflow-wrap:anywhere}
+  #ledger .ledger button {min-width:36px}
+  #ledger .ledger:has([data-do="plus"])>div {flex-basis:100%}
+  #ledger .ledger:has([data-do="plus"]) button {flex:1}
+  #ledger .ledger button[data-do="locate"] {margin-left:auto}
+  #ledger button {padding:6px 8px}
+  #ledger strong {font-size:16px}
+  #ledger small {font-size:12px}
+  #realm-ui #council h2 {font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #council footer {padding-top:6px}
+  #pop,.kingdom #pop {
+    z-index:4;top:auto!important;bottom:var(--phone-bottom);right:var(--phone-right);left:auto!important;
+    width:min(373px,calc(100vw - var(--phone-left) - var(--phone-right)));
+    max-width:none;max-height:min(54dvh,480px);padding:0 10px 10px;overscroll-behavior:contain
+  }
+  #pop header {position:sticky;top:0;z-index:1;background:#fffbf0;padding:7px 0}
+  #pop h2 {font-size:19px}
+  #pop .facts {flex-wrap:wrap;padding-left:0;gap:2px 10px;font-size:12px}
+  #pop .acts button {min-height:40px}
+  #toast {z-index:15;top:calc(var(--phone-top) + 110px);font-size:15px}
+  #draft,body:not(.title) #modal,.title #modal:has(#instructions:not([hidden])) {
+    z-index:12;padding:var(--phone-top) var(--phone-right) var(--phone-bottom) var(--phone-left);
+    align-items:safe center;overscroll-behavior:contain
+  }
+  #draft .inner {gap:8px;min-width:0}
+  #draft h2 {font-size:27px}
+  #draft .next {width:100%;padding:8px;flex-wrap:wrap;gap:3px}
+  #draftnext li {font-size:12px;gap:2px 7px}
+  #cards {gap:9px}
+  #cards .card {min-height:0;padding:9px;gap:4px}
+  #cards b {font-size:19px}
+  #cards .glyph {height:27px;width:27px;padding:4px}
+  #cards p {font-size:13px}
+  #cards .foot small {font-size:11px}
+  #realm-ui #atlas,#realm-ui #claim {padding:9px 11px}
+  #realm-ui #atlas {top:var(--phone-top);left:var(--phone-left);max-width:var(--top-width)}
+  #realm-ui #atlas h2,#realm-ui #claim h2 {font-size:20px;margin:2px 0 4px}
+  #atlas button {padding:5px 10px;min-height:36px}
+  #realm-ui #atlas p,#claim>small,#claim .road-label {display:none}
+  #realm-ui #claim {bottom:calc(var(--phone-bottom) + 35px);width:var(--top-width);left:var(--phone-left)}
+  #realm-ui #claim p {font-size:12px;margin:4px 0}
+  #claim .ratings {grid-template-columns:auto 1fr auto 1fr;font-size:12px;gap:3px 7px}
+  #claim button.main {font-size:18px;padding:8px}
+  #claim strong {display:block;font-size:13px;margin:4px 0}
+  #realm-ui #atlas h2,#atlas small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+@media (max-width:600px) and (orientation:portrait) {
+  #camera-controls {position:fixed;right:var(--phone-right);bottom:calc(var(--phone-bottom) + 53px)}
+  body:has(#council:not([hidden])) #realm-ui #purse {bottom:var(--phone-bottom);z-index:5}
+  body:has(#council:not([hidden])) #realm-ui #council {
+    bottom:calc(var(--phone-bottom) + 63px);
+    max-height:calc(100dvh - var(--phone-top) - var(--phone-bottom) - 63px)
+  }
+  body:has(#council:not([hidden])) :is(#map-panel,#controls,#field) {visibility:hidden}
+  #controls,.kingdom #controls {max-width:calc(100vw - var(--mini-width) - var(--phone-left) - var(--phone-right) - 5px)}
+  #realm-ui #purse,#hud,#realm-ui #claim,#realm-ui #atlas {
+    width:calc(100vw - var(--phone-left) - var(--phone-right));max-width:none;left:var(--phone-left)
+  }
+  #atlas>div button {flex:1}
+  #realm-ui #claim {bottom:calc(var(--phone-bottom) + 36px)}
+  #atlas h2 {text-align:center}
+  #atlas small {text-align:center}
+  #realm-ui .survey-help {text-align:center;left:var(--phone-left)}
+  #pop,.kingdom #pop {left:var(--phone-left)!important;width:auto}
+  .title #modal>.panel {padding-top:var(--phone-top);padding-bottom:calc(var(--phone-bottom) + 12px)}
+}
+@media (max-height:550px) and (max-width:1000px) and (orientation:landscape) {
+  :root {--top-width:min(326px, calc((100vw - var(--phone-left) - var(--phone-right) - 10px)/2))}
+  #realm-ui #purse {top:var(--phone-top);bottom:auto}
+  #realm-ui #field,#realm-ui #notice {bottom:calc(var(--phone-bottom) + 58px)}
+  #realm-ui #field {font-size:12px}
+  #realm-ui #council,#pop,.kingdom #pop {max-height:calc(100dvh - var(--phone-top) - var(--phone-bottom))}
+  #realm-ui #council {gap:6px;width:min(414px,calc(100vw - var(--phone-right) - var(--phone-left) - var(--top-width) - 8px))}
+  body:has(#council:not([hidden])) #realm-ui #purse {left:var(--phone-left);top:auto;bottom:var(--phone-bottom)}
+  body:has(#council:not([hidden])) :is(#map-panel,#controls,#field) {visibility:hidden}
+  #council nav {grid-template-columns:repeat(6,1fr);gap:3px}
+  #council nav button {font-size:clamp(11px,1.68vw,14px);padding:2px}
+  #council header>div {display:flex;gap:10px;align-items:center}
+  #rank {font-size:10px}
+  #realm-ui #claim {right:var(--phone-right);left:auto;bottom:var(--phone-bottom);max-width:230px}
+  #realm-ui #atlas {max-width:240px}
+  #realm-ui #atlas button {font-size:13px;padding:4px 7px}
+  #realm-ui .survey-help {right:auto;left:var(--phone-left);max-width:210px}
+  #claim .ratings {grid-template-columns:auto 1fr}
+  #draft .next {width:auto;gap:10px}
+  #cards {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #cards .card {display:flex}
+  #cards .foot {justify-content:flex-start}
+  .title #modal>.panel {margin-left:calc(var(--phone-left) + 6px);gap:8px}
+  .title #modal footer {width:100%;gap:10px}
+  .title #modal footer>* {padding:6px;font-size:16px}
+  .title #modal footer .main {font-size:19px}
+}
+@media (max-width:360px), (max-height:550px) and (max-width:720px) {
+  #purse svg {display:none}
+  #purse>span {grid-template-columns:1fr}
+  #realm-ui #purse {gap:4px}
+  #realm-ui #city-open {font-size:14px;padding:6px}
+  #purse b {font-size:14px}
+  #controls button {min-width:39px}
+  #gates button {padding-inline:3px}
+  #stats b {font-size:14px}
+  #ledger .ledger>div {min-width:94px}
+}

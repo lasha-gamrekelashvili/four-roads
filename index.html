@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Four Roads</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%233fb3c8' d='M4 21V4h4v3h3V4h2v3h3V4h4v17z'/></svg>" />
     <!-- Critical styles belong here so no empty HUD can flash before the game bundle arrives. -->
@@ -92,6 +92,9 @@
               <circle r="3.5" fill="#ffce73" stroke="#164258" stroke-width="1.5"/>
             </g>
           </svg>
+        </button>
+        <button id="recenter" aria-label="Return to keep and reset zoom" title="Return to keep">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v6l2 3v9h5v-5a2 2 0 0 1 4 0v5h5v-9l2-3V3h-4v4h-3V3h-4v4H7V3Z"/></svg>
         </button>
         <button id="turn-right" aria-keyshortcuts="E" aria-label="Turn camera right" title="Turn right (E)">
           <span>E</span>

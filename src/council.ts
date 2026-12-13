@@ -67,7 +67,7 @@ export class Council {
           'Settings',
         )}${button('roll', 'New seed')}</div></section>
    <section id="claim" class="panel"><small>CHOOSE YOUR KEEP</small><div id="readout"></div><button id="found" class="main" data-do="found">Found kingdom</button></section>
-   <div class="compass-help">Drag to rotate &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom</div>`
+   <div class="compass-help mouse-guide">Drag to rotate &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom</div><div class="touch-guide survey-help">Drag to turn · Two fingers to pan · Pinch to zoom</div>`
       : `<section id="purse" class="panel">${badges
           .map(
             (b, i) =>
@@ -127,10 +127,10 @@ export class Council {
    <div class="ratings">${[...goods, 'Trade']
      .map((l, i) => '<span>' + l + '</span><i><b style="width:' + stats[i] * 20 + '%"></b></i>')
      .join('')}</div>
-   <p>Road length in tiles</p><strong>N ${lengths[0]} &nbsp; E ${lengths[1]} &nbsp; S ${lengths[2]} &nbsp; W ${
+   <p class="road-label">Road length in tiles</p><strong>N ${lengths[0]} &nbsp; E ${lengths[1]} &nbsp; S ${lengths[2]} &nbsp; W ${
      lengths[3]
    }</strong>
-   <p>${this.locked ? 'Site pinned. Click another tile to move.' : 'Click to pin a location inside the outline.'}</p>`
+   <p>${this.locked ? 'Site pinned. Select another tile to move.' : 'Select a site inside the outline.'}</p>`
       : '<h2>Choose dry land</h2><p>Stay within the pale boundary so every road has room to reach the keep.</p>';
     el<HTMLButtonElement>('found').disabled = !ok || !this.locked;
   }
@@ -147,6 +147,7 @@ export class Council {
   }
   private show(tab: number) {
     this.panel = true;
+    if (this.tab !== tab) el('ledger').scrollTop = 0;
     this.tab = tab;
     this.ui.select(null);
     this.mode = -1;
@@ -211,7 +212,7 @@ export class Council {
       );
       html += row('Castle view', 'Return to the keep and reset the compass.', button('home', 'Center'));
       html +=
-        '<p>Use Build for gates, walls and workshops. Click clear land for towers. Drag to turn, right-drag to pan and scroll to zoom.</p>';
+        '<p>Use Build for gates, walls and workshops. Select clear land for towers.</p><p class="mouse-guide">Drag to turn, right-drag to pan and scroll to zoom.</p><p class="touch-guide">Drag to turn. Pan with two fingers and pinch to zoom.</p>';
     } else if (this.tab === 1) {
       html +=
         '<p>Gate distance from the keep</p><div class="pair">' +
@@ -363,7 +364,7 @@ export class Council {
       return;
     }
     if (a === 'home') {
-      this.view.home();
+      this.view.home(true);
       this.close();
       return;
     }
@@ -416,10 +417,10 @@ export class Council {
       this.anchor = -1;
       this.prompt(
         i === crafts.length
-          ? 'Click a structure to remove it. Press Esc to cancel.'
+          ? 'Select a structure to dismantle.'
           : i === 4
-          ? 'Wall · Pick the first tile, then the last. Click twice for one section.'
-          : crafts[i] + ' · Click a free tile to build. ' + price(i),
+          ? 'Wall · Select both ends or the same tile twice.'
+          : crafts[i] + ' · Select a free tile. ' + price(i),
       );
       return;
     }
@@ -562,7 +563,7 @@ export class Council {
         if (g.phase === 'build')
           this.prompt(
             g.wave === 1
-              ? 'Click grass for towers. Open Kingdom to build your village and gates.'
+              ? 'Select grass for towers. Open Kingdom for gates and workshops.'
               : 'Wave ' + g.wave + ' · ' + r.story,
           );
         this.first = false;

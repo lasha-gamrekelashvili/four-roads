@@ -76,6 +76,7 @@ export class Ui {
     this.showIncoming(localStorage.getItem(OPEN_KEY) === '1');
     $('pause').onclick = () => this.togglePause();
     $('speed').onclick = () => this.toggleSpeed();
+    $('full').hidden = !document.fullscreenEnabled;
     $('full').onclick = () => this.act.fullscreen();
     $('repair').onclick = () => this.repairAll();
 
@@ -120,6 +121,7 @@ export class Ui {
 
     $('turn-left').onclick = () => view.stepTurn(-1);
     $('turn-right').onclick = () => view.stepTurn(1);
+    $('recenter').onclick = () => { this.select(null); view.home(true); };
     $('compass').onclick = () => view.resetDirection();
     const mini = $<HTMLCanvasElement>('mini');
     const jump = (e: PointerEvent) => {
@@ -237,6 +239,11 @@ export class Ui {
     $('pause').classList.toggle('playing', !this.paused);
     label($('pause'), this.paused ? 'Resume' : 'Pause');
     label($('speed'), `Speed ${this.speed}x`);
+    const speed = String(this.speed);
+    if ($('speed').dataset.speed !== speed) {
+      $('speed').dataset.speed = speed;
+      $('speed').setAttribute('aria-label', 'Speed '+speed+'x');
+    }
     this.updateGates();
     this.updateWave();
     this.updatePop();
@@ -344,6 +351,7 @@ export class Ui {
       pop.innerHTML = html();
     }
     pop.hidden = false;
+    if (innerWidth <= 600 || (innerHeight <= 550 && innerWidth <= 1000)) return;
     const at = gate ?? SITES[site!];
     const p = this.view.project(at.x, 1, at.z);
     const r = pop.getBoundingClientRect();
@@ -619,11 +627,12 @@ export class Ui {
       <h2>How to play</h2>
       <p>In Classic, defend your castle for 10 waves. In Kingdom, choose a dry tile on the island, pin it and found your keep. Hold four roads for 100 waves.</p>
       <ul class="tiles">
-        <li>${glyph('arrow')}<b>Open ground</b><span>Click any free tile to build a tower.</span></li>
+        <li>${glyph('arrow')}<b>Open ground</b><span>Select a free tile to build a tower.</span></li>
         <li>${glyph('archers')}<b>The wall</b><span>Towers up here reach further.</span></li>
         <li>${glyph('gate')}<b>The gates</b><span>Strengthen them and add traps.</span></li>
       </ul>
-      <p><b>Kingdom</b> opens your town. Use Build to add a gate on the first active road, then click grass for towers. Place camps, farms and quarries near resources. Assign workers in People and collect production after each wave. Upgrade your keep in Town from wave 6.</p>
+      <p><b>Kingdom</b> opens your town. Use Build to add a gate on the first active road, then select grass for towers. Place camps, farms and quarries near resources. Assign workers in People and collect production after each wave. Upgrade your keep in Town from wave 6.</p>
+      <p class="touch-guide"><b>Touch controls</b><br>Tap to select. Drag one finger to rotate. Move two fingers together to pan, or pinch to zoom. Tap the minimap to travel, the compass to reset the angle or the castle to return home.</p>
       <ul class="keys">
         <li><kbd>WASD</kbd>Pan camera</li>
         <li><kbd>Q / E</kbd>Turn 45 degrees</li>

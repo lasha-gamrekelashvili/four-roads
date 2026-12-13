@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build --base=./",
     "check": "tsc",
+    "check:touch": "node scripts/touch-check.ts",
     "check:kingdom": "node scripts/kingdom-check.ts",
     "balance:kingdom": "node scripts/kingdom-balance.ts",
     "balance": "node scripts/balance.ts"
