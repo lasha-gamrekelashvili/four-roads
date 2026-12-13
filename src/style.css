@@ -41,11 +41,9 @@ button.main:hover:not(:disabled) {background:linear-gradient(#ffac66,#ff7652);bo
 button.main kbd {border-color:#a94733;color:inherit;background:#b74633}
 kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;display:inline-block;
   border:1px solid #cfc3b5;border-bottom-width:3px;border-radius:6px;color:var(--soft);background:#fff}
-.panel,#mini,#controls,.edge,#perks li,.card,#toast {
+.panel,#mini,#controls,.edge,.card,#toast {
   background:var(--panel); border:2px solid #fffefa;border-radius:14px;box-shadow:var(--relief);
 }
-.glyph {width:32px;height:32px;flex:none;fill:none;stroke:currentColor;stroke-width:2;
-  stroke-linecap:round;stroke-linejoin:round;background:var(--ink);border-radius:9px;padding:4px}
 /* ---- top row ---- */
 #hud { position: fixed; top: 26px; left: 26px; width: 388px; display: grid; gap: 6px; pointer-events: none; }
 #hud > * { pointer-events: auto; }
@@ -117,12 +115,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 #compass svg {width:100%;height:100%;font:400 11px var(--display)}
 #camera-controls #compass:hover {background:#ffda87}
 @media (pointer:coarse) { #camera-controls button {height:44px} #camera-controls span {display:none} }
-#perks { position: fixed; right: 26px; bottom: 26px; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 6px; max-width: min(520px, 45vw); }
-#perks li { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 14px; }
-#perks .glyph { width: 18px; height: 18px; }
-.tip { display: none; position: absolute; right: 0; bottom: calc(100% + 6px); width: 220px; padding: 8px 10px; background: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
-#perks li:hover .tip, #perks li:focus .tip { display: block; }
-
 /* ---- markers pointing at fights off screen ---- */
 .edge { position: fixed; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 11px; background: var(--panel); font-variant-numeric: tabular-nums; }
 .edge i { width: 0; height: 0; border: 6px solid transparent; border-left: 10px solid #f0a04c; border-right: 0; }
@@ -171,7 +163,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 }
 .card:hover { transform: translateY(-6px); border-color: var(--gold); }
 .card .top { display: flex; align-items: center; gap: 8px; }
-.card .glyph { width: 32px; height: 32px; }
 .card b { font-size: 21px; line-height: 1.15; }
 .card p { color: var(--ink); }
 .card .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: end; }
@@ -189,7 +180,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 #modal .main { padding: 13px; font-size: 18px; }
 .tiles, .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .tiles li { display: grid; align-content: start; gap: 2px; padding: 14px; background: var(--stone); border: 1px solid var(--line); border-radius: 6px; }
-.tiles .glyph { width: 30px; height: 30px; margin-bottom: 6px; }
 .tiles b { font-size: 17px; font-weight: 600; }
 .tiles span { color: var(--soft); }
 .tiles.score b { font-size: 34px; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -198,7 +188,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 @media (max-width: 620px) {
   .tiles:not(.score) { grid-template-columns: 1fr; }
   .tiles:not(.score) li { grid-template-columns: auto 1fr; column-gap: 12px; }
-  .tiles .glyph { grid-row: span 2; align-self: center; margin: 0; }
   .keys { grid-template-columns: 1fr 1fr; }
 }
 
@@ -223,18 +212,13 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 @media (max-width: 550px) {
   #controls { flex-direction: column; }
   #controls button {justify-content:start}
-  #perks {bottom:170px}
 }
 @media (max-width: 510px) {
   #stats b { font-size: 18px; }
   #gates button { width: 24px; }
 }
 
-@media (max-width: 860px) {
-  #perks { bottom: 60px; right: 12px; }
-}
 @media (max-width: 510px) {
-  #perks { bottom: 176px; }
   #controls button { padding: 5px 8px; }
 }
 
@@ -266,9 +250,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
 #sound[aria-pressed=false]::before {background:var(--shade);clip-path:polygon(0 30%,28% 30%,66% 0,66% 100%,28% 70%,0 70%)}
 #controls #full::before {background:linear-gradient(var(--teal),var(--teal)) center/100% 100%;clip-path:polygon(0 0,42% 0,42% 17%,17% 17%,17% 42%,0 42%,0 0,58% 0,100% 0,100% 42%,83% 42%,83% 17%,58% 17%,58% 0,100% 0,100% 58%,83% 58%,83% 83%,58% 83%,58% 100%,100% 100%,100% 0,0 0,0 58%,17% 58%,17% 83%,42% 83%,42% 100%,0 100%)}
 #mini {border:5px solid var(--stone);border-radius:13px;width:210px;height:auto}
-#perks li {border:2px solid var(--stone);border-radius:9px}
-#perks .glyph {width:25px;height:25px}
-.tip {background:var(--stone);box-shadow:var(--relief);border-radius:10px}
 .edge {font-size:17px;border-radius:10px;padding:6px 11px}
 .edge i {border-left-color:var(--coral)}
 .edge.danger {color:white}
@@ -312,7 +293,6 @@ body:not(.title) #modal,#draft {
 #cards .card {width:100%;padding:19px 16px 14px;min-height:244px;gap:10px;background:var(--panel);border:3px solid white;border-radius:15px}
 #cards .card.new {background:linear-gradient(#cdf7ea,#fffdf4)}
 #cards .top small,.next>small {font:900 12px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--teal)}
-#cards .glyph {width:42px;height:42px;padding:6px}
 #cards b {font-size:24px}
 #cards p {font-weight:700}
 #cards .card:is(:hover,:focus-visible) {border-color:#ffbc71;outline:none;transform:translateY(-5px)}
@@ -378,13 +358,11 @@ body:not(.title) #modal,#draft {
   #stats>div+div {padding-left:8px}
   #stats b {font-size:20px}
   #modal .panel {padding:14px}
-  #perks {bottom:64px}
 }
 @media(max-width:720px) {
   #cards {grid-template-columns:1fr;gap:12px}
   #cards .card {min-height:0;padding:10px 12px;gap:3px;display:grid;grid-template-columns:1fr auto}
   #cards .top {grid-column:1}
-  #cards .glyph {width:27px;height:27px;padding:4px}
   #cards .foot {grid-area:1/2;justify-content:end}
   #cards .foot small {font-size:11px}
   #cards b,#cards p {grid-column:1/-1}

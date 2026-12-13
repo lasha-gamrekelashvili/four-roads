@@ -37,6 +37,51 @@
 #controls #game-help:before {display:none}
 #game-help svg {color:var(--teal);width:20px;height:20px}
 #purse #city-open svg {width:18px;vertical-align:-3px;margin-right:5px}
+
+/* A single control keeps the map clear even late in a run. */
+#perks {
+  position:fixed;right:26px;bottom:26px;
+  display:flex;align-items:center;gap:8px;padding:6px 10px 6px 7px;
+  font:400 18px var(--display);color:var(--ink)
+}
+#perks svg {width:34px;height:34px;filter:drop-shadow(0 2px 1px #513b2933)}
+#perks b,.perk-book li b {
+  background:var(--teal);color:white;border-radius:9px;
+  min-width:26px;padding:4px 6px;font:400 16px/1.1 var(--display);text-align:center
+}
+#perks:hover {background:#def6ee;border-color:white}
+.perk-book[open] {display:flex;flex-direction:column;overflow:hidden;width:min(450px,94vw)}
+.perk-book header {flex:none;padding:16px 62px 16px 20px}
+.perk-book h1 {margin:0;font-size:29px}
+.perk-book header p {margin-top:4px;color:#fff1ca}
+.perk-book ul {
+  padding:0 18px;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#75afa6 transparent
+}
+.perk-book li {display:flex;align-items:center;gap:14px;padding:15px 0}
+.perk-book li+li {border-top:1px solid var(--line)}
+.perk-book li small {color:var(--teal);font-size:12px;font-weight:900}
+.perk-book li h2 {font-size:20px;margin:2px 0 4px}
+.perk-book li p {font-size:14px;line-height:1.35}
+.perk-book li b {flex:none;margin-left:auto}
+@media(max-width:860px) {
+  #perks {position:static;order:-1}
+}
+@media(max-width:600px),(max-height:550px) and (max-width:1000px) {
+  #perks {position:static;gap:5px;height:44px;font-size:16px;padding:4px 6px}
+  #perks svg {width:29px;height:29px}
+  .perk-book header {padding:15px 62px 15px 15px}
+  .perk-book .close {top:10px;right:10px;width:40px;height:40px}
+  .perk-book li {gap:10px;padding:10px 0}
+  .perk-book .figure {--size:42px}
+  .perk-book ul {padding:0 12px}
+}
+@media(max-width:600px) and (orientation:portrait) {
+  #perks {position:fixed;bottom:calc(var(--phone-bottom) + 53px);right:calc(var(--phone-right) + 109px)}
+}
+@media(max-width:375px),(max-height:550px) and (max-width:650px) {
+  #perks span {display:none}
+}
 #notice [data-do=tab],#realm-ui #notice button[data-do=tab] {width:auto;padding:5px 9px;font-size:15px;border-radius:9px}
 #notice [data-do=tab] svg {margin-right:4px}
 #incoming {cursor:pointer}

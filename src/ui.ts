@@ -27,22 +27,8 @@ const OPEN_KEY = 'showIncoming';
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 type GlyphId = TowerId | 'keep' | 'gate';
-const GLYPHS: Record<GlyphId, string> = {
-  arrow: '<path d="M4 20 18 6M18 6h-6M18 6v6M4 20l1-5M4 20l5-1"/>',
-  cannon: '<path d="M4 15 16 6l3 4L7 19z"/><circle cx="7" cy="18" r="3"/>',
-  frost: '<path d="M12 3v18M4 7.5l16 9M20 7.5l-16 9"/>',
-  tesla: '<path d="M13 3 6 13h5l-1 8 8-11h-5z"/>',
-  mine: '<path d="M4 9c5-6 11-6 16 0M12 5v16"/>',
-  beacon: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
-  archers: '<path d="M8 4c8 4 8 12 0 16M8 4v16M4 12h15M19 12l-3-3M19 12l-3 3"/>',
-  spikes: '<path d="M3 19h18M5 19 7 6l3 13M10 19l2-13 3 13M15 19l2-13 2 13"/>',
-  masons: '<path d="m14 5 5 5M16.500 7.500 6 18l-2 2M11 4l3 1 5 5 1 3"/>',
-  keep: '<path d="M5 20V5h3v3h3V5h2v3h3V5h3v15z"/>',
-  gate: '<path d="M4 20V10a8 7 0 0 1 16 0v10M4 20h16M9 20V5M15 20V5M4 13h16"/>',
-};
-const glyph = (id: GlyphId) =>
-  `<svg class="glyph" viewBox="0 0 24 24" style="color:${id === 'keep' || id === 'gate' ? palette.stone : hex(TOWERS[id].color)}" aria-hidden="true">${GLYPHS[id]}</svg>`;
 const cardGlyph = (c: Card): GlyphId => c.tower ?? (c.wall ? 'gate' : 'keep');
+const cardSubject = (c: Card) => c.tower ? TOWERS[c.tower].name : c.wall ? 'Gates and walls' : 'Whole keep';
 
 /** One number shown in the menus. `up` marks a value that beats the building's normal one. */
 interface Fact { label: string; value: string; up: boolean }
@@ -65,7 +51,7 @@ export class Ui {
   landmark?: (site: number) => void;
   expand?: (site: number) => void;
   private draftKey = '';
-  private perkKey = '';
+  private perkPhase?: Sim['phase'];
   private waveKey = '';
   private edges: HTMLButtonElement[] = [];
   private gateBars: HTMLButtonElement[] = [];
@@ -86,6 +72,7 @@ export class Ui {
     $('full').hidden = !document.fullscreenEnabled;
     $('full').onclick = () => this.act.fullscreen();
     $('repair').onclick = () => this.repairAll();
+    $('perks').onclick = () => this.showPerks();
 
     const help = document.createElement('button');
     help.id = 'game-help';
@@ -172,7 +159,9 @@ export class Ui {
   attach(sim: Sim): void {
     this.sim = sim;
     this.select(null);
-    this.popKey = this.draftKey = this.perkKey = this.waveKey = '';
+    this.popKey = this.draftKey = this.waveKey = '';
+    this.perkPhase = undefined;
+    $('perks').hidden = true;
     this.paused = false;
   }
 
@@ -558,7 +547,7 @@ export class Ui {
     $('draftnext').innerHTML = this.incoming(g);
     $('cards').innerHTML = g.draft.map((c, i) => {
       const have = g.taken.get(c.id) ?? 0;
-      const about = c.tower ? TOWERS[c.tower].name : c.wall ? 'Gates and walls' : 'Whole keep';
+      const about = cardSubject(c);
       return `<button class="card ${c.unlock ? 'new' : ''}" data-pick="${i}">
         <span class="top">${portrait(cardGlyph(c))}<small>${c.unlock ? 'New building' : about}</small></span>
         <b>${c.name}</b><p>${c.text}</p>
@@ -567,14 +556,53 @@ export class Ui {
     $('cards').querySelector('button')?.focus({ preventScroll: true });
   }
 
+  // A building unlock goes into the build menu. Group repeated perks into one entry.
+  private perks() {
+    const entries: {card: Card; count: number}[] = [];
+    for (const [id, count] of this.sim.taken) {
+      const card = CARD_BY_ID.get(id);
+      if (card && !card.unlock) entries.push({card, count});
+    }
+    return entries;
+  }
+
   private updatePerks(): void {
-    const key = [...this.sim.taken].join(';');
-    if (key === this.perkKey) return;
-    this.perkKey = key;
-    $('perks').innerHTML = [...this.sim.taken].map(([id, n]) => {
-      const c = CARD_BY_ID.get(id)!;
-      return c.unlock ? '' : `<li tabindex="0">${glyph(cardGlyph(c))}${c.name}${n > 1 ? ` x${n}` : ''}<span class="tip">${c.text}</span></li>`;
-    }).join('');
+    // New picks take effect when the draft closes.
+    const { phase } = this.sim;
+    if (phase === this.perkPhase) return;
+    this.perkPhase = phase;
+    const count = this.perks().length;
+    const button = $('perks');
+    button.hidden = !count || (phase !== 'wave' && phase !== 'build');
+    label($('perk-count'), String(count));
+    button.setAttribute('aria-label', 'Perks · ' + count);
+  }
+
+  private showPerks(): void {
+    const entries = this.perks();
+    if (!entries.length) return;
+    const paused = this.paused;
+    this.paused = true;
+    const rows = entries.reverse().map(({card, count}) => `
+      <li>
+        ${portrait(cardGlyph(card))}
+        <div>
+          <small>${cardSubject(card)}</small>
+          <h2>${card.name}</h2>
+          <p>${card.text}</p>
+        </div>
+        ${count > 1 ? `<b aria-label="Picked ${count} times">×${count}</b>` : ''}
+      </li>`).join('');
+    const stacked = entries.some(({count}) => count > 1);
+    const panel = dialog(`<header>${closeButton}<h1 id="perk-title">Your perks</h1>
+      ${stacked ? '<p>Effects are shown per pick.</p>' : ''}</header>
+      <ul>${rows}</ul>`);
+    panel.classList.add('perk-book');
+    panel.setAttribute('aria-labelledby', 'perk-title');
+    panel.addEventListener('click', e => {
+      if (e.target === panel) panel.close();
+    });
+    panel.addEventListener('close', () => { this.paused = paused; }, {once:true});
   }
 
   /** The point worth looking at on a road: the leading enemy, or the entrance. */
@@ -591,7 +619,7 @@ export class Ui {
   private updateEdges(): void {
     const g = this.sim;
     const w = innerWidth, h = innerHeight;
-    const panels = ['hud', 'controls', 'map-panel',...(g.realm?['purse','field']:[])].map(id => $(id).getBoundingClientRect());
+    const panels = ['hud', 'controls', 'map-panel', 'perks',...(g.realm?['purse','field']:[])].map(id => $(id).getBoundingClientRect());
     LANES.forEach((lane, i) => {
       const b = this.edges[i];
       const n = g.enemies.filter(e => e.lane === i && !e.dead).length;

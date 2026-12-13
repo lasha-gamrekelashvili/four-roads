@@ -51,7 +51,6 @@
   #incoming {margin:4px 7px 7px;font-size:12px}
   #incoming .foe {font-size:11px}
   #incoming td {padding-left:6px}
-  #perks {display:none}
   .edge {font-size:14px;min-height:34px;padding:4px 8px;gap:5px}
   #controls,.kingdom #controls {
     top:auto;bottom:var(--phone-bottom);right:var(--phone-right);
@@ -128,7 +127,6 @@
   #cards {gap:9px}
   #cards .card {min-height:0;padding:9px;gap:4px}
   #cards b {font-size:19px}
-  #cards .glyph {height:27px;width:27px;padding:4px}
   #cards p {font-size:13px}
   #cards .foot small {font-size:11px}
   #realm-ui #atlas,#realm-ui #claim {padding:9px 11px}

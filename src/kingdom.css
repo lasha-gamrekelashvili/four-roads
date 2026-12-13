@@ -243,11 +243,6 @@ body.survey :is(#hud, #map-panel, #edges, #perks, #pop, #controls) {
   font-size: 18px;
   padding: 9px 13px;
 }
-.kingdom #perks {
-  bottom: 98px;
-  max-height: 95px;
-  overflow-y: auto;
-}
 .kingdom #pop {
   z-index: 4;
   max-height: calc(100dvh - 40px);
@@ -397,9 +392,6 @@ body.survey :is(#hud, #map-panel, #edges, #perks, #pop, #controls) {
   }
   #purse > span {
     grid-template-columns: 1fr;
-  }
-  .kingdom #perks {
-    display: none;
   }
 }
 @media (max-width: 860px) {
