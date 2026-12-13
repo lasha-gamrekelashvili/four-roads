@@ -30,3 +30,7 @@ The shared palette lives in [island-theme.ts](src/island-theme.ts). [style.css](
 When checking new UI, try the title, guide, build options, gate repairs, upgrade draft and end screen. Check wide and narrow layouts, keyboard focus, long labels, and reduced motion. Keep important game actions readable over both bright snow and green terrain.
 
 Kingdom mode uses [seeded geography](src/world.ts) on a 45 by 31, 49 by 35 or 57 by 39 grid. Keep the coast, portals and resource markers recognizable from the survey. The chosen keep anchors the roads and terraces. Reserve warm coral, ivory and gold for the growing castle and jade roofs for the workshops. Draw the village and keep tiers in [village.ts](src/village.ts).
+
+### Teaching through the interface
+
+Use [portraits.ts](src/portraits.ts) for small views of actual buildings, settlers, ships and enemies. Each model is rendered once per variant with the board renderer and reused across menus. Pair icons with readable labels, show costs beside actions, and give touch players a way to inspect range or output before spending. Keep the field guide and the [Kingdom ledger](src/ledger.ts) tied to the live simulation for prices, harvests, travel times and rewards.

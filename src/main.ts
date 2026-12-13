@@ -9,6 +9,7 @@ import { Sound } from './sound.ts';
 import './style.css';
 import './kingdom.css';
 import './mobile.css';
+import './guidance.css';
 import { BoardTouch } from './touch.ts';
 import { loadAssets } from './assets.ts';
 import { Sim } from './sim.ts';
@@ -84,9 +85,9 @@ let press: { x: number; y: number } | null = null;
 const fingers = new BoardTouch();
 function cancelPointer() { drag = null; press = null; fingers.clear(); }
 addEventListener('resize', () => { cancelPointer(); view.resize(); });
-function selectAt(x:number, y:number) {
+function selectAt(x:number, y:number, touch=false) {
   const pick = view.pick(x, y);
-  if (!council?.click(pick,x,y)) ui.select(samePick(pick,ui.hl.selected) ? null : pick);
+  if (!council?.click(pick,x,y,touch)) ui.select(samePick(pick,ui.hl.selected) ? null : pick);
 }
 function orbit(dx:number) { view.turn(dx * Math.PI / Math.max(360, innerWidth * .48)); }
 addEventListener('blur', () => { keys.clear(); cancelPointer(); });
@@ -153,7 +154,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 addEventListener('pointerup', e => {
   if (e.pointerType === 'touch') {
-    if (fingers.end(e.pointerId, e.clientX, e.clientY)) selectAt(e.clientX,e.clientY);
+    if (fingers.end(e.pointerId, e.clientX, e.clientY)) selectAt(e.clientX,e.clientY,true);
     return;
   }
   if (!e.isPrimary) return;

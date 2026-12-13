@@ -1,3 +1,4 @@
+import { portraitRenderer } from './portraits.ts';
 import { fingerOffset, type Pair } from './touch.ts';
 import {campaign,survey,founded,deposit,distance as fromKeep,eastLimit,southLimit,noise} from './world.ts';
 import {Village,SurveyMarker} from './village.ts';
@@ -72,6 +73,7 @@ export class View {
   get focus(): Readonly<typeof this.at> { return this.at; }
   private renderedYaw = YAW;
   private autoFrame = true;
+  private visitingDock = false;
   private ink = new Ink();
   private renderer: THREE.WebGLRenderer;
   private snow = winter ? snowfall() : null;
@@ -112,6 +114,9 @@ export class View {
   readonly marker = survey?new SurveyMarker(eastLimit,southLimit):null;
   private gateHits:THREE.Mesh[]=[];
   private lastRevision=-1;
+  private previews = new Map<string, THREE.Group>();
+  private pendingTower?: THREE.Group;
+
   private rangeOverlay = new THREE.Group();
   private selection = new THREE.Vector3();
   private booms: Boom[] = [];
@@ -171,7 +176,7 @@ export class View {
         void main(){
           float edge=selection.z-distance(world,selection.xy);
           if(edge<0.) discard;
-          gl_FragColor=vec4(1.,.89,.54,mix(.85,.08,smoothstep(.06,.14,edge)));
+          gl_FragColor=vec4(mix(vec3(1.,.97,.66),vec3(.04,.82,.71),smoothstep(.08,.2,edge)),mix(.98,.15,smoothstep(.12,.32,edge)));
         }`
     });
     for (const ground of this.groundMeshes) this.rangeOverlay.add(new THREE.Mesh(ground.geometry,rangeMat));
@@ -184,6 +189,7 @@ export class View {
       this.at.yaw=this.goal.yaw=.17;
     }
     warmUp(this.renderer, this.scene, this.camera);
+    portraitRenderer(this.renderer);
   }
 
   private addInstanced(m: THREE.InstancedMesh): THREE.InstancedMesh {
@@ -466,7 +472,8 @@ export class View {
     this.clampGoal();
   }
 
-  lookAt(x: number, z: number): void {
+  lookAt(x: number, z: number, dock = false): void {
+    this.visitingDock = dock;
     this.skipOpening();
     this.goal.x = x;
     this.goal.z = z;
@@ -494,7 +501,9 @@ export class View {
     const mx = Math.max(MAP_W * .26, width / 2 + 10 - half * this.camera.aspect * 0.65);
     const mz = Math.max(MAP_H * .24, height / 2 + 15 - (half / Math.sin(TILT)) * 0.57);
     this.goal.x = THREE.MathUtils.clamp(this.goal.x, -mx, mx);
-    this.goal.z = THREE.MathUtils.clamp(this.goal.z, -mz, mz);
+    // The harbor is beyond the normal camera boundary, especially on tall screens.
+    if (this.goal.z <= mz) this.visitingDock = false;
+    this.goal.z = THREE.MathUtils.clamp(this.goal.z, -mz, this.visitingDock ? height / 2 + 15 : mz);
   }
 
   private get overviewDistance() {
@@ -690,6 +699,40 @@ export class View {
       if (t) range = sim.range(t.type, t.level, spot);
       else if (hl.preview) range = sim.range(hl.preview, 1, spot);
     }
+    if (this.pendingTower) this.pendingTower.visible = false;
+    if (hl.selected && hl.preview && spot !== null && !sim.towerAt(spot)) {
+      const s = SITES[spot], wall = s.kind === 'wall';
+      const key = hl.preview + (wall ? '-wall' : '');
+      let root = this.previews.get(key);
+      if (!root) {
+        const model = towerModel(hl.preview, 1, wall);
+        root = model.root;
+        // The game models share materials. Only tint the preview copies.
+        const ghost = (source: THREE.Material) => {
+          const m = source.clone();
+          m.transparent = true;
+          m.opacity = 0.8;
+          m.onBeforeCompile = source.onBeforeCompile;
+          if (m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial) {
+            m.emissive.setHex(0x158a81);
+          }
+          if ('color' in m && m.color instanceof THREE.Color) m.color.lerp(new THREE.Color(0x73fff2), 0.45);
+          return m;
+        };
+        root.traverse(o => {
+          if (!(o instanceof THREE.Mesh)) return;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          o.material = Array.isArray(o.material) ? o.material.map(ghost) : ghost(o.material);
+        });
+        this.previews.set(key, root);
+        this.scene.add(root);
+      }
+      this.pendingTower = root;
+      root.visible = true;
+      root.position.set(s.x, siteY(spot), s.z);
+      root.rotation.y = s.out;
+    }
     this.rangeOverlay.visible = range > 0;
     if (range > 0 && spot !== null) this.selection.set(SITES[spot].x, SITES[spot].z, range);
   }
@@ -862,7 +905,7 @@ export class View {
     this.bolts.instanceMatrix.needsUpdate = true;
   }
 
-  construction: {sites: number[]; ok: boolean; label: string} | null=null;
+  construction: {sites: number[]; ok: boolean; label: string; blocked?: number[]} | null=null;
 
   private drawOverlay(sim: Sim, dt: number, hl: Highlight): void {
     const c = this.overlay;
@@ -870,10 +913,12 @@ export class View {
     const build=this.construction;
     if(build?.sites.length){
       c.save();
-      c.fillStyle=build.ok?'#4afbbd64':'#ff6f546e';
-      c.strokeStyle=build.ok?'#b2ffdd':'#ff896f';
+
       c.lineWidth=2;
       for(const i of build.sites){
+        const allowed=build.ok && !build.blocked?.includes(i);
+        c.fillStyle=allowed?'#4afbbd64':'#ff6f546e';
+        c.strokeStyle=allowed?'#b2ffdd':'#ff896f';
         const s=SITES[i];
         c.beginPath();
         for(const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){

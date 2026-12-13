@@ -117,7 +117,7 @@
   #pop .facts {flex-wrap:wrap;padding-left:0;gap:2px 10px;font-size:12px}
   #pop .acts button {min-height:40px}
   #toast {z-index:15;top:calc(var(--phone-top) + 110px);font-size:15px}
-  #draft,body:not(.title) #modal,.title #modal:has(#instructions:not([hidden])) {
+  #draft,body:not(.title) #modal {
     z-index:12;padding:var(--phone-top) var(--phone-right) var(--phone-bottom) var(--phone-left);
     align-items:safe center;overscroll-behavior:contain
   }

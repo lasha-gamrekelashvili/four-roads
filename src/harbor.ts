@@ -4,6 +4,7 @@ import { mulberry32, springX, streamBridgeX } from './map.ts';
 import { lowland, seaLevel, width, height } from './relief.ts';
 import { winter } from './season.ts';
 
+export const landing = { x: 23, z: height / 2 + 13 };
 const turf = winter ? 0xe1f3ff : 0xc0d556;
 const timber = [0xf39a66, 0xe78b5e, 0xffaa74];
 
@@ -16,7 +17,7 @@ function assembled(k: Kit) {
 }
 
 // A little clinker hull, three seats, a bowed canvas sail and a pennant.
-function skiff() {
+export function skiff() {
   const k = new Kit();
   const hull = (rt: number, rb: number, h: number, y: number) => cyl(rt, rb, h, 10).scale(1, 1, 2.14).translate(0, y, 0);
   k.add(0x98523e, hull(0.94, 0.56, 0.64, 0.17));
@@ -143,7 +144,7 @@ export function coastLife() {
       }
     }
     // Boardwalk down to a sheltered landing.
-    const dockX = 23,
+    const dockX = landing.x,
       start = height / 2 + 1.9;
     for (let i = 0; i < 28; i++) {
       const y = lowland + 0.25 - Math.min(4.94, Math.max(0, i - 7) * 0.34);

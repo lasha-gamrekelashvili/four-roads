@@ -12,7 +12,7 @@ const ivory = 0xffeed9,
   gold = 0xffbe4e,
   wood = 0x96553c,
   slate = 0x84758c;
-function hall(tier: number) {
+export function hall(tier: number) {
   const g = new T.Group();
   const keep = keepModel();
   keep.scale.setScalar(0.78 + 0.064 * tier);
@@ -59,7 +59,7 @@ function hall(tier: number) {
     );
   return g;
 }
-function workshop(kind: number, level: number) {
+export function workshop(kind: number, level: number) {
   return shape('craft-' + kind + '-' + level, (k) => {
     if (kind === 6) {
       k.add(slate, cyl(0.93, 1.1, 0.25, 8).translate(0, 0.13, 0));
@@ -126,7 +126,7 @@ function workshop(kind: number, level: number) {
     if (kind === 5) k.glow(0x79ffee, new T.OctahedronGeometry(0.35).translate(0, h + 1.4, -0.24));
   });
 }
-function walker(role: number) {
+export function walker(role: number) {
   const g = new T.Group();
   g.add(
     shape('walker' + role, (k) => {

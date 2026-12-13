@@ -1,6 +1,9 @@
+import { portrait } from './portraits.ts';
+import { mark,coin } from './marks.ts';
+import { openGuide, type Topic } from './guide.ts';
 import {champions,traits} from './realm.ts';
 import {campaign,survey} from './world.ts';
-import {titleButtons,saveGame,menu} from './voyage.ts';
+import {titleButtons,saveGame,menu,dialog,closeButton} from './voyage.ts';
 import wordmark from './assets/island-logo.webp';
 import {applyIslandTheme, palette} from './island-theme.ts';
 import { winter } from './season.ts';
@@ -80,15 +83,35 @@ export class Ui {
     $('full').onclick = () => this.act.fullscreen();
     $('repair').onclick = () => this.repairAll();
 
+    const help = document.createElement('button');
+    help.id = 'game-help';
+    help.title = 'Field guide';
+    help.setAttribute('aria-label', 'Field guide');
+    help.innerHTML = mark('guide')+'Help';
+    help.onclick = () => this.showGuide('basics');
+    $('controls').append(help);
+    const gold = $('gold').parentElement!;
+    gold.id = 'treasury';
+    gold.tabIndex = 0;
+    gold.setAttribute('role','button');
+    gold.title = 'Income and trade';
+    gold.onclick = () => this.showGuide('income');
+    gold.onkeydown = e => {
+      if(e.key === 'Enter' || e.key === ' '){e.preventDefault();e.stopPropagation();gold.click();}
+    };
+    $('incoming').onclick = () => this.showGuide('roads');
+
     const pop = $('pop');
     pop.onclick = e => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
       if (b && !b.disabled) this.popAction(b.dataset.act!, b.dataset.id);
     };
-    pop.onpointerover = e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act=build]');
-      if (b) this.hl.preview = b.dataset.id as TowerId;
+    const inspect = (e:Event) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('[data-tower]');
+      if (row) this.preview(row.dataset.tower as TowerId);
     };
+    pop.onpointerover = e => { if (e.pointerType === 'mouse') inspect(e); };
+    pop.addEventListener('focusin',inspect);
 
     $('cards').onclick = e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]');
@@ -146,8 +169,34 @@ export class Ui {
   // ---------------------------------------------------------------- actions
 
   select(p: Pick | null): void {
+    if (p && (innerWidth <= 600 || (innerHeight <= 550 && innerWidth <= 1000))) {
+      // Keep the selected spot in the exposed part of the map beside the touch sheet.
+      const at = p.kind === 'site' ? SITES[p.i] : this.sim.gates[p.i];
+      this.view.lookAt(at.x,at.z);
+      const scale = this.view.unitsPerPixel;
+      if (innerWidth > innerHeight) this.view.pan(Math.min(innerWidth*.22,180)*scale,-.1*innerHeight*scale);
+      else this.view.pan(0,.19*innerHeight*scale);
+    }
     this.hl.selected = p;
     this.hl.preview = null;
+  }
+
+  showGuide(topic: Topic): void {
+    const paused = this.paused;
+    this.paused = true;
+    const guide = openGuide(this.sim, topic, lane => {
+      document.getElementById('council')?.querySelector<HTMLButtonElement>('[data-do=close]')?.click();
+      this.select(null);
+      const p=this.frontOf(lane);
+      this.view.lookAt(p.x,p.z);
+    });
+    guide.addEventListener('close', () => { this.paused = paused; }, {once:true});
+  }
+
+  private preview(id: TowerId): void {
+    this.hl.preview = id;
+    $('pop').querySelectorAll<HTMLElement>('[data-act=preview]').forEach(b =>
+      b.setAttribute('aria-pressed', String(b.dataset.id === id)));
   }
 
   repairAll(): void {
@@ -189,23 +238,24 @@ export class Ui {
   private popAction(act: string, id?: string): void {
     const g = this.sim;
     if (act === 'close') { this.select(null); return; }
+    if (act === 'preview' && id) { this.preview(id as TowerId); return; }
     const poor = () => this.toast('Not enough gold');
 
     const gate = this.gate;
     if (gate) {
       if (g.gatesLocked) this.toast('Gates can be changed between waves');
-      else if (act === 'upgrade' && gate.level < MAX_LEVEL && !g.upgradeGate(gate)) poor();
+      else if (act === 'upgrade' && gate.level < MAX_LEVEL) { if (g.upgradeGate(gate)) this.toast(GATE_NAMES[gate.level-1]+' built'); else poor(); }
       else if (act === 'repair' && !g.repair(gate)) poor();
-      else if (act === 'fit' && gate.fitting !== id && !g.fitGate(gate, id as FittingId)) poor();
+      else if (act === 'fit' && gate.fitting !== id) { if (g.fitGate(gate,id as FittingId)) this.toast(FITTINGS[id as FittingId].name+' fitted'); else poor(); }
       return;
     }
 
     const site = this.site;
     if (site === null) return;
     const t = g.towerAt(site);
-    if (act === 'build' && id) { if (g.build(site, id as TowerId)) this.select(null); else poor(); }
-    else if (act === 'upgrade' && t) { if (!g.upgrade(t) && t.level < MAX_LEVEL) poor(); }
-    else if (act === 'sell' && t) { g.sell(t); this.select(null); }
+    if (act === 'build' && id) { if (g.build(site, id as TowerId)) { this.toast(TOWERS[id as TowerId].name+' built'); this.select(null); } else poor(); }
+    else if (act === 'upgrade' && t) { if (g.upgrade(t)) this.toast(TOWERS[t.type].name+' · Level '+t.level); else if (t.level < MAX_LEVEL) poor(); }
+    else if (act === 'sell' && t) { this.toast('Sold for '+g.sellValue(t)+' gold'); g.sell(t); this.select(null); }
   }
 
   private buildable(site: number): TowerId[] {
@@ -236,6 +286,10 @@ export class Ui {
     label($('hp'), `${g.hp} / ${g.maxHp}`);
     $('hpbar').style.width = `${(g.hp / g.maxHp) * 100}%`;
     label($('gold'), String(g.gold));
+    if ($('treasury').dataset.gold !== String(g.gold)) {
+      $('treasury').dataset.gold = String(g.gold);
+      $('treasury').setAttribute('aria-label',g.gold+' gold · See income');
+    }
     $('pause').classList.toggle('playing', !this.paused);
     label($('pause'), this.paused ? 'Resume' : 'Pause');
     label($('speed'), `Speed ${this.speed}x`);
@@ -272,7 +326,7 @@ export class Ui {
     r.hidden = cost === 0 || g.gatesLocked;
     if (!r.hidden && r.dataset.cost !== String(cost)) {
       r.dataset.cost = String(cost);
-      r.innerHTML = `Repair gates for ${cost} <kbd>R</kbd>`;
+      r.innerHTML = `Repair gates for ${coin} ${cost} <kbd>R</kbd>`;
     }
   }
 
@@ -303,7 +357,7 @@ export class Ui {
     const key = `${g.plan.wave}`;
     if (key === this.waveKey) return;
     this.waveKey = key;
-    $('incoming').innerHTML = this.waveTable(g);
+    $('incoming').innerHTML = this.waveTable(g)+'<tfoot><tr><td colspan="6"><button>'+mark('explore')+' Road guide &amp; bounties</button></td></tr></tfoot>';
   }
 
   /** One line per road, with each kind of enemy lined up in its own column. */
@@ -313,7 +367,7 @@ export class Ui {
     // Up to three kinds fit on a line with their names. With more, the names move to one shared top row.
     const many = types.length > 3;
     const cell = (n: number | undefined, t: EnemyId) => `<td>${!n ? '' : many ? n : this.foe(t, n)}</td>`;
-    const head = types.map(t => `<th scope="col"><span class="foe"><i style="background:${hex(ENEMIES[t].color)}"></i>${PLURAL[t]}</span></th>`).join('');
+    const head = types.map(t => `<th scope="col"><span class="foe">${portrait(t)}${PLURAL[t]}</span></th>`).join('');
     return (many ? `<tr class="names"><td></td>${head}</tr>` : '')
       + rows.map(r => `<tr><th scope="row">${r.name}</th>${types.map(t => cell(r.counts.get(t), t)).join('')}</tr>`).join('');
   }
@@ -326,7 +380,7 @@ export class Ui {
   }
 
   private foe(t: EnemyId, n: number): string {
-    return `<span class="foe" title="${ENEMIES[t].name}"><i style="background:${hex(ENEMIES[t].color)}"></i>${n} ${n === 1 ? ENEMIES[t].name : PLURAL[t]}</span>`;
+    return `<span class="foe" title="${ENEMIES[t].name}">${portrait(t)}${n} ${n === 1 ? ENEMIES[t].name : PLURAL[t]}</span>`;
   }
 
   private updatePop(): void {
@@ -343,12 +397,13 @@ export class Ui {
       key = `t${t.id}:${t.level}:${g.gold >= (g.upgradeCost(t) ?? 0)}:${g.sellValue(t)}:${g.towers.length}:${Math.floor(t.dealt / 50)}:${g.hp}`;
       html = () => this.towerHtml(t);
     } else {
-      key = `s${site}:${g.hp}:${g.towers.length}:${this.buildable(site!).map(b => `${g.buildCost(b)}${g.gold >= g.buildCost(b)}`).join()}`;
+      key = `s${site}:${g.hp}:${g.towers.length}:${this.buildable(site!).map(b => `${g.buildCost(b)}:${Math.max(0, g.buildCost(b) - g.gold)}`).join()}`;
       html = () => this.buildHtml(site!);
     }
     if (key !== this.popKey) {
       this.popKey = key;
       pop.innerHTML = html();
+      if (this.hl.preview) this.preview(this.hl.preview);
     }
     pop.hidden = false;
     if (innerWidth <= 600 || (innerHeight <= 550 && innerWidth <= 1000)) return;
@@ -375,15 +430,15 @@ export class Ui {
       const cost = g.fittingCost(f);
       const on = gate.fitting === f;
       return `<button class="row ${on ? 'on' : ''}" data-act="fit" data-id="${f}" ${on ? 'disabled' : off(cost)}>
-        <i class="dot" style="background:${hex(FITTINGS[f].color)}"></i><span class="what"><b>${FITTINGS[f].name}</b><small>${FITTINGS[f].blurb}</small></span>
+        <span class="fitting ${f}">${mark(f==="ward"?"frost":f)}</span><span class="what"><b>${FITTINGS[f].name}</b><small>${FITTINGS[f].blurb}</small></span>
         <span class="cost">${on ? 'Fitted' : cost}</span><kbd>${i + 1}</kbd></button>`;
     }).join('');
-    return `<header>${glyph('gate')}<h2>${LANES[gate.lane].name} gate <small>${GATE_NAMES[gate.level - 1]}</small></h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>
+    return `<header>${portrait('gate',gate.level)}<h2>${LANES[gate.lane].name} gate <small>${GATE_NAMES[gate.level - 1]}</small></h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>
       <table><thead><tr><td></td><td>Now</td><td>${next ? `Level ${gate.level + 1}` : ''}</td></tr></thead>
         <tbody><tr><th>Health</th><td>${state}</td><td>${next}</td></tr></tbody></table>
       <p class="hint">${gate.fitting ? 'Swap the fitting' : 'Add one fitting'}</p>${rows}
       ${g.gatesLocked ? '<p class="hint">Gates can be changed between waves</p>' : `<div class="acts">
-        ${up === null ? '<span class="hint">Fully upgraded</span>' : `<button class="main" data-act="upgrade" ${off(up)}>Upgrade for ${up} <kbd>U</kbd></button>`}
+        ${up === null ? '<span class="hint">Fully upgraded</span>' : `<button class="main" aria-label="Upgrade gate for ${up} gold" data-act="upgrade" ${off(up)}>${mark('upgrade')} Upgrade ${coin}${up} <kbd>U</kbd></button>`}
         ${fix > 0 ? `<button data-act="repair" ${g.gold < 1 ? 'disabled' : ''}>${gate.broken ? 'Rebuild' : 'Repair'} for ${fix}</button>` : ''}
       </div>`}`;
   }
@@ -408,17 +463,23 @@ export class Ui {
   private buildHtml(site: number): string {
     const g = this.sim;
     const { kind } = SITES[site];
-    const title = kind === 'wall' ? `Build beside the ${LANES[SITES[site].side].name.toLowerCase()} gate` : kind === 'corner' ? 'Build on the corner' : 'Build here';
+    const title = kind === 'wall' ? `Build on the ${LANES[SITES[site].side].name.toLowerCase()} wall` : kind === 'corner' ? 'Build on the corner' : 'Build here';
     const rows = this.buildable(site).map((id, i) => {
       const cost = g.buildCost(id);
       const repeat = g.realm && cost && id!=='mine' ? Math.max(0,g.towers.filter(t=>t.type===id).length-6) : 0;
       const facts = this.facts(id, 1, site).map(f => `<span>${f.label} <b class="${f.up ? 'up' : ''}">${f.value}</b></span>`).join('');
-      return `<button class="row build" data-act="build" data-id="${id}" ${g.gold < cost ? 'disabled' : ''}>
-        ${glyph(id)}<span class="what"><b>${TOWERS[id].name}</b><small>${TOWERS[id].blurb}${repeat?' · +'+(7.5*repeat)+'% for repeats':''}</small></span>
-        <span class="cost">${cost === 0 ? 'Free' : cost}</span><kbd>${i + 1}</kbd><span class="facts">${facts}</span></button>`;
+      const poor = g.gold < cost;
+      return `<div class="row build" data-tower="${id}">
+        <button class="inspect" data-act="preview" data-id="${id}" aria-label="Preview ${TOWERS[id].name}" aria-pressed="false">
+          ${portrait(id)}<span class="what"><b>${TOWERS[id].name}</b><small>${TOWERS[id].blurb}${repeat?' · +'+(7.5*repeat)+'% for repeats':''}</small></span>
+          <span class="facts">${facts}</span>
+        </button>
+        <button class="buy" data-act="build" data-id="${id}" aria-label="Build ${TOWERS[id].name} for ${cost} gold" ${poor?'disabled':''}>
+          <span>${cost===0?'Free':coin+cost}</span><small>${poor?'Need '+(cost-g.gold):'Build'} <kbd>${i+1}</kbd></small>
+        </button></div>`;
     }).join('');
     const left = TOWER_ORDER.length - g.unlocked.size;
-    return `<header><h2>${title}</h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>${rows}
+    return `<header><h2>${title}</h2><button class="x" data-act="close" aria-label="Close">&times;</button></header><div class="try">${mark('view')} Select a tower to preview. Build spends gold.</div>${rows}
       ${left > 0 ? `<p class="hint">${left} more to find in upgrade drafts</p>` : ''}`;
   }
 
@@ -430,11 +491,11 @@ export class Ui {
     const line = (label: string, a: string, b?: string) => `<tr><th>${label}</th><td>${a}</td><td>${b && b !== a ? b : ''}</td></tr>`;
     const rows = this.facts(t.type, t.level, t.spot).map((f, i) => line(f.label, f.value, next?.[i].value)).join('')
       + (def.dmg > 0 ? line('Damage dealt', Math.round(t.dealt).toLocaleString('en')) : '');
-    return `<header>${glyph(t.type)}<h2>${def.name} <small>Level ${t.level}</small></h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>
+    return `<header>${portrait(t.type,t.level)}<h2>${def.name} <small>Level ${t.level}</small></h2><button class="x" data-act="close" aria-label="Close">&times;</button></header>
       <table><thead><tr><td></td><td>Now</td><td>${next ? `Level ${t.level + 1}` : ''}</td></tr></thead><tbody>${rows}</tbody></table>
       <div class="acts">
-        ${cost === null ? '<span class="hint">Fully upgraded</span>' : `<button class="main" data-act="upgrade" ${g.gold < cost ? 'disabled' : ''}>Upgrade for ${cost} <kbd>U</kbd></button>`}
-        <button data-act="sell">Sell for ${g.sellValue(t)}</button>
+        ${cost === null ? '<span class="hint">Fully upgraded</span>' : `<button class="main" aria-label="Upgrade for ${cost} gold" data-act="upgrade" ${g.gold < cost ? 'disabled' : ''}>${mark('upgrade')} Upgrade ${coin}${cost} <kbd>U</kbd></button>`}
+        <button data-act="sell" aria-label="Sell for ${g.sellValue(t)} gold">Sell ${coin}${g.sellValue(t)}</button>
       </div>`;
   }
 
@@ -453,7 +514,7 @@ export class Ui {
       const have = g.taken.get(c.id) ?? 0;
       const about = c.tower ? TOWERS[c.tower].name : c.wall ? 'Gates and walls' : 'Whole keep';
       return `<button class="card ${c.unlock ? 'new' : ''}" data-pick="${i}">
-        <span class="top">${glyph(cardGlyph(c))}<small>${c.unlock ? 'New building' : about}</small></span>
+        <span class="top">${portrait(cardGlyph(c))}<small>${c.unlock ? 'New building' : about}</small></span>
         <b>${c.name}</b><p>${c.text}</p>
         <span class="foot"><small>${have > 0 ? `You have ${have} of ${c.max}` : c.max > 1 ? `Can be taken ${c.max} times` : ''}</small><kbd>${i + 1}</kbd></span></button>`;
     }).join('');
@@ -549,6 +610,20 @@ export class Ui {
       const s=SITES[b.site];c.fillStyle=b.kind===4?palette.ink:palette.gold;
       c.fillRect(px(s.x-1.5),py(s.z-1.5),3*k,3*k);
     }
+    if (g.realm) {
+      for (const site of g.realm.finds) {
+        if (g.realm.scouted.includes(site)) continue;
+        const s=SITES[site];
+        c.save();
+        c.translate(px(s.x),py(s.z));
+        c.rotate(Math.PI/4);
+        c.fillStyle='#fff9eb';
+        c.fillRect(-2*k,-2*k,4*k,4*k);
+        c.fillStyle='#845ead';
+        c.fillRect(-1.4*k,-1.4*k,2.8*k,2.8*k);
+        c.restore();
+      }
+    }
     for (const gate of g.gates) {
       if(g.realm&&!g.realm.gates[gate.lane])continue;
       const full = g.gateHp(gate) / g.gateMax(gate);
@@ -623,16 +698,24 @@ export class Ui {
           <span>Season</span><b>${winter ? 'Winter' : 'Summer'}</b>
         </a>
       </footer>
-      <section id="instructions" class="panel" hidden>
-      <h2>How to play</h2>
-      <p>In Classic, defend your castle for 10 waves. In Kingdom, choose a dry tile on the island, pin it and found your keep. Hold four roads for 100 waves.</p>
-      <ul class="tiles">
-        <li>${glyph('arrow')}<b>Open ground</b><span>Select a free tile to build a tower.</span></li>
-        <li>${glyph('archers')}<b>The wall</b><span>Towers up here reach further.</span></li>
-        <li>${glyph('gate')}<b>The gates</b><span>Strengthen them and add traps.</span></li>
-      </ul>
-      <p><b>Kingdom</b> opens your town. Use Build to add a gate on the first active road, then select grass for towers. Place camps, farms and quarries near resources. Assign workers in People and collect production after each wave. Upgrade your keep in Town from wave 6.</p>
-      <p class="touch-guide"><b>Touch controls</b><br>Tap to select. Drag one finger to rotate. Move two fingers together to pan, or pinch to zoom. Tap the minimap to travel, the compass to reset the angle or the castle to return home.</p>
+`, () => {
+        document.body.classList.remove('title');
+        this.act.begin();
+      });
+    titleButtons();
+    const menu = $('modal').querySelectorAll<HTMLElement>('footer > *');
+    menu.forEach(item => {
+      item.addEventListener('pointerenter', () => item.focus({ preventScroll: true }));
+    });
+    $('guide').onclick = () => {
+      const guide = dialog(`<header>${closeButton}<small>FOUR ROADS &nbsp; / &nbsp; FIELD GUIDE</small><h1>How to play</h1></header>
+      <section>
+        <p>Protect your keep for 10 waves in Classic or settle an island and survive 100 waves in Kingdom.</p>
+        <div class="lesson">${portrait('arrow')}<div><b>Build towers</b><p>Select grass or a wall. Preview a tower and its range, then press Build to spend gold. Wall towers reach farther.</p></div></div>
+        <div class="lesson">${portrait('gate')}<div><b>Defend a road</b><p>Check the wave bar for incoming enemies. In Kingdom, open Build and select a road to add a gate. Select the gate to repair or upgrade it.</p></div></div>
+        <div class="lesson">${portrait('craft')}<div><b>Grow a settlement</b><p>Place workshops near resources. Assign workers in People and collect their harvest after each wave. Upgrade your keep in Town from wave 6.</p></div></div>
+        <div class="lesson">${portrait('ship')}<div><b>Earn gold</b><p>Defeat enemies, finish waves or build mines. At Harbor, send 50 timber to Oakwood for 120 gold. Tap your gold to see income.</p></div></div>
+        <p class="touch-guide"><b>Camera</b> · Drag to rotate. Pan with two fingers and pinch to zoom. Tap the minimap to travel or the compass to reset the angle.</p>
       <ul class="keys">
         <li><kbd>WASD</kbd>Pan camera</li>
         <li><kbd>Q / E</kbd>Turn 45 degrees</li>
@@ -645,29 +728,14 @@ export class Ui {
         <li><kbd>F</kbd>Full screen</li>
       </ul>
       <p class="hint">Drag left or right to turn the view. Hold the right mouse button to pan. Click the compass to restore the starting angle.</p>
-      <button id="back">Back to title</button></section>`, () => {
-        document.body.classList.remove('title');
-        this.act.begin();
-      });
-    titleButtons();
-    const guide = $('instructions');
-    const menu = $('modal').querySelectorAll<HTMLElement>('footer > *');
-    menu.forEach(item => {
-      item.addEventListener('pointerenter', () => item.focus({ preventScroll: true }));
-    });
-    $('guide').onclick = () => {
-      guide.hidden = false;
-      $('back').focus({ preventScroll: true });
-      $('modal').scrollTop = 0;
-    };
-    $('back').onclick = () => {
-      guide.hidden = true;
-      $('guide').focus();
+        <button id="back">Back to title</button>
+      </section>`);
+      guide.id = 'instructions';
+      $('back').onclick = () => guide.close();
     };
     $('modal').onkeydown = e => {
       if (!document.body.classList.contains('title')) return;
-      if (e.key === 'Escape' && !guide.hidden) $('back').click();
-      if (guide.hidden && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
         e.preventDefault();
         const index = Array.from(menu).findIndex(item => item === document.activeElement);
         menu[(index + (e.key === 'ArrowUp' ? -1 : 1) + menu.length) % menu.length].focus();
@@ -682,9 +750,9 @@ export class Ui {
     this.modal(`<h1>${won ? 'The keep stands' : 'The keep has fallen'}</h1>
       <p>${won ? `You held all ${LAST_WAVE} waves with ${g.hp} health left.` : `You reached wave ${g.wave} of ${LAST_WAVE}.`}</p>
       <ul class="tiles score">
-        <li><b>${g.kills}</b><span>Enemies killed</span></li>
-        <li><b>${g.towers.length+(g.realm?.buildings.filter(b=>b.kind!==7).length??0)+(g.realm?.gates.filter(Boolean).length??0)}</b><span>Buildings standing</span></li>
-        <li><b>${taken}</b><span>Upgrades taken</span></li>
+        <li>${portrait('grunt')}<b>${g.kills}</b><span>Enemies killed</span></li>
+        <li>${portrait('keep',g.realm?.tier??1)}<b>${g.towers.length+(g.realm?.buildings.filter(b=>b.kind!==7).length??0)+(g.realm?.gates.filter(Boolean).length??0)}</b><span>Buildings standing</span></li>
+        <li>${mark('upgrade')}<b>${taken}</b><span>Upgrades taken</span></li>
       </ul>
       <button class="main">${campaign?"Return to title":"Start a new run"}</button>`, () => campaign?menu():this.act.restart());
   }

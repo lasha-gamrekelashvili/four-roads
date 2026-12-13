@@ -694,7 +694,7 @@ export class Sim {
 
     e.dead = true;
     this.kills++;
-    const gold = Math.round(ENEMIES[e.type].gold * this.mods.bounty * (campaign && this.wave>10?.48:1));
+    const gold = this.bounty(e.type);
     this.gold += gold;
     this.events.push({ t: 'kill', x: e.x, z: e.z, gold, type: e.type });
     if (this.mods.shatter > 0 && e.chill > 0) {
@@ -708,10 +708,18 @@ export class Sim {
 
   // ---------------------------------------------------------------- waves and drafts
 
+  bounty(type: EnemyId): number {
+    return Math.round(ENEMIES[type].gold * this.mods.bounty * (campaign && this.wave > 10 ? 0.48 : 1));
+  }
+
+  get clearBonus(): number {
+    return waveClearGold(campaign ? Math.min(10, this.wave) : this.wave);
+  }
+
   private endWave(): void {
     this.shots = [];
     this.bomblets = [];
-    this.gold += waveClearGold(campaign?Math.min(10,this.wave):this.wave);
+    this.gold += this.clearBonus;
     this.realm?.harvest(this);
     if (this.mods.interest > 0) this.gold += Math.min(60, Math.floor(this.gold * this.mods.interest));
     for (const t of this.towers) {

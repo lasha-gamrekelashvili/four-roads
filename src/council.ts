@@ -1,36 +1,26 @@
+import { landing } from './harbor.ts';
 import { survey, validSite, seed, realmName, ratings, routes } from './world.ts';
 import { setup, settle, reroll, menu, el, saveGame, details, escapeText } from './voyage.ts';
 import { LANES, SITES, siteAt, centerX, centerZ } from './map.ts';
 import {
   nearResource,
-  benefits,
   champions,
-  choices,
   costs,
   crafts,
   discoveries,
   goods,
-  milestones,
   ports,
   research,
   stages,
   traits,
   treasures,
 } from './realm.ts';
+import { councilPage, button } from './ledger.ts';
+import { amount, badges, mark, tabIcons, waves } from './marks.ts';
 import type { Sim } from './sim.ts';
 import type { Ui } from './ui.ts';
 import type { View, Pick } from './view.ts';
 
-const badges = [
-  '<path fill="#aa5534" d="m2 13 10-10q5-2 9 5l-10 12Z"/><path fill="#dc9155" d="m3 12 10-10 4 1L7 15z"/><circle cx="7" cy="16" r="5" fill="#ffce87"/><circle cx="7" cy="16" r="2" fill="#b76638"/>',
-  '<path fill="#918ba1" d="M1 15 7 5l9-2 7 12-6 5H6Z"/><path fill="#d5cdcd" d="m1 15 6-10 9-2-5 10Z"/><path fill="#b6b2c3" d="m11 13 5-10 7 12Z"/>',
-  '<path fill="#788c2d" d="M14 9Q12-1 5 3q0 6 9 6M12 8q-1-7 8-6-1 6-8 6"/><path fill="#dc4b38" d="M12 8C-1 1 1 21 9 21h6c8 0 10-20-3-13"/><circle cx="8" cy="12" r="2" fill="#ffb674"/>',
-  '<path fill="#228686" d="M2 22V18q10-11 20 0v4Z"/><circle cx="12" cy="8" r="6" fill="#eda56c"/><path fill="#87503a" d="M5 9Q4 0 12 1q7 0 7 8L12 5Z"/>',
-].map((s) => '<svg aria-hidden="true" viewBox="0 0 24 24">' + s + '</svg>');
-const button = (action: string, text: string, n = 0, disabled = false) =>
-  '<button data-do="' + action + '" data-n="' + n + '" ' + (disabled ? 'disabled' : '') + '>' + text + '</button>';
-const row = (title: string, desc: string, actions = '') =>
-  '<div class="ledger"><div><strong>' + title + '</strong><small>' + desc + '</small></div>' + actions + '</div>';
 const price = (i: number) => costs[i][0] + ' timber' + (costs[i][1] ? ' · ' + costs[i][1] + ' stone' : '');
 const tabs = ['Town', 'Build', 'People', 'Study', 'Harbor', 'Explore'];
 const name = escapeText(realmName);
@@ -44,6 +34,10 @@ export class Council {
   private tab = 0;
   private mode = -1;
   private anchor = -1;
+  private pending = -1;
+  private destination = -1;
+  private dock?: HTMLButtonElement;
+  private pin?: HTMLButtonElement;
   private panel = false;
   private last = '';
   private lastSave = 0;
@@ -71,8 +65,8 @@ export class Council {
       : `<section id="purse" class="panel">${badges
           .map(
             (b, i) =>
-              '<span title="' +
-              [...goods, 'Population'][i] +
+              '<span role="button" tabindex="0" title="' +
+              (i === 3 ? 'Manage workers' : 'See ' + goods[i].toLowerCase() + ' production') +
               '">' +
               b +
               '<b id="stock' +
@@ -87,10 +81,37 @@ export class Council {
       '×',
     )}</header>
     <nav>${tabs
-      .map((n, i) => '<button id="tab-' + i + '" data-do="tab" data-n="' + i + '">' + n + '</button>')
+      .map((n, i) => '<button id="tab-' + i + '" data-do="tab" data-n="' + i + '">' + tabIcons[i] + n + '</button>')
       .join('')}</nav>
     <div id="ledger"></div><footer><small>Saved between waves</small>${button('menu', 'Save & exit')}</footer></section>
     <div id="notice" class="panel" hidden></div><div id="field" class="panel" hidden></div>`;
+    if (!survey) {
+      const tag = () => {
+        const b = document.createElement('button');
+        b.className = 'place-tag';
+        b.hidden = true;
+        root.append(b);
+        return b;
+      };
+      this.dock = tag();
+      this.dock.innerHTML = mark('ship') + 'Harbor';
+      this.dock.onclick = () => this.show(4);
+      this.pin = tag();
+      this.pin.onclick = () => this.show(this.tab, this.destination);
+      el('city-open').setAttribute('aria-controls', 'council');
+      el('purse')
+        .querySelectorAll<HTMLElement>('span[role=button]')
+        .forEach((item, i) => {
+          item.onclick = () => (i === 3 ? this.show(2) : this.ui.showGuide('income'));
+          item.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              item.click();
+            }
+          };
+        });
+    }
     root.onclick = (e) => {
       const b = (e.target as Element).closest<HTMLButtonElement>('button[data-do]');
       if (!b || b.disabled) return;
@@ -125,11 +146,14 @@ export class Council {
     el('readout').innerHTML = ok
       ? `<h2>${['Pine hollow', 'Stone ridge', 'Sunmeadow', 'Harbor hills'][stats.indexOf(Math.max(...stats))]}</h2>
    <div class="ratings">${[...goods, 'Trade']
-     .map((l, i) => '<span>' + l + '</span><i><b style="width:' + stats[i] * 20 + '%"></b></i>')
+     .map(
+       (l, i) =>
+         '<span>' + (i === 3 ? mark('ship') : badges[i]) + l + '</span><i><b style="width:' + stats[i] * 20 + '%"></b></i>',
+     )
      .join('')}</div>
-   <p class="road-label">Road length in tiles</p><strong>N ${lengths[0]} &nbsp; E ${lengths[1]} &nbsp; S ${lengths[2]} &nbsp; W ${
-     lengths[3]
-   }</strong>
+   <p class="road-label">Road length in tiles</p><strong>N ${lengths[0]} &nbsp; E ${lengths[1]} &nbsp; S ${
+     lengths[2]
+   } &nbsp; W ${lengths[3]}</strong>
    <p>${this.locked ? 'Site pinned. Select another tile to move.' : 'Select a site inside the outline.'}</p>`
       : '<h2>Choose dry land</h2><p>Stay within the pale boundary so every road has room to reach the keep.</p>';
     el<HTMLButtonElement>('found').disabled = !ok || !this.locked;
@@ -145,7 +169,8 @@ export class Council {
     this.z = hit.z;
     this.readout();
   }
-  private show(tab: number) {
+  private show(tab: number, site = -1) {
+    this.pending = this.destination = -1;
     this.panel = true;
     if (this.tab !== tab) el('ledger').scrollTop = 0;
     this.tab = tab;
@@ -154,17 +179,27 @@ export class Council {
     this.anchor = -1;
     this.prompt('');
     el('council').hidden = false;
+    el('city-open').setAttribute('aria-expanded', 'true');
+    tabs.forEach((_, i) => el('tab-' + i).setAttribute('aria-pressed', String(i === tab)));
     tabs.forEach((_, i) => el('tab-' + i).classList.toggle('on', i === tab));
     this.draw();
+    if (site >= 0) {
+      const row = el('ledger')
+        .querySelector('[data-do="locate"][data-n="' + site + '"]')
+        ?.closest('.ledger');
+      row?.classList.add('marked');
+      row?.scrollIntoView({ block: 'nearest' });
+    }
   }
   private close() {
     this.panel = false;
     el('council').hidden = true;
+    el('city-open').setAttribute('aria-expanded', 'false');
   }
   cancel() {
     if (!survey) {
       this.close();
-      this.mode = this.anchor = -1;
+      this.mode = this.anchor = this.pending = this.destination = -1;
       this.prompt('');
     }
   }
@@ -177,155 +212,7 @@ export class Council {
       : 'Resume at the start of this wave';
     el('council').querySelector('footer button')!.textContent = ok ? 'Save & exit' : 'Exit to title';
     el('rank').textContent = 'TIER ' + r.tier + '  /  ' + stages[r.tier - 1].toUpperCase();
-    const [w, s, f] = r.levelCost();
-    const earn = r.income();
-    let html = '';
-    if (!ok) html += '<p>Construction and assignments reopen after the wave.</p>';
-    if (this.tab === 0) {
-      html += '<p>' + r.story + '</p>';
-      if (r.event >= 0) {
-        const [title, a, b] = choices[r.event];
-        html +=
-          '<div class="event"><strong>' +
-          title +
-          '</strong>' +
-          button('event', a, 0, !ok) +
-          button('event', b, 1, !ok) +
-          '</div>';
-      }
-      if (r.tier < 7)
-        html += row(
-          stages[r.tier] + ' · Wave ' + milestones[r.tier],
-          w + ' timber · ' + s + ' stone · ' + f + ' food<br>+8 keep health and stronger gates and towers',
-          button(
-            'level',
-            'Upgrade',
-            0,
-            !ok || g.wave < milestones[r.tier] || w > r.stock[0] || s > r.stock[1] || f > r.stock[2],
-          ),
-        );
-      html += row('Income each wave', goods.map((n, i) => n + ' +' + earn[i]).join(' · '));
-      html += row(
-        'Settlers',
-        r.available + ' idle · ' + r.population + ' of ' + r.beds + ' beds',
-        button('hire', 'Hire · 30 food', 0, !ok || r.stock[2] < 30 || r.population >= r.beds),
-      );
-      html += row('Castle view', 'Return to the keep and reset the compass.', button('home', 'Center'));
-      html +=
-        '<p>Use Build for gates, walls and workshops. Select clear land for towers.</p><p class="mouse-guide">Drag to turn, right-drag to pan and scroll to zoom.</p><p class="touch-guide">Drag to turn. Pan with two fingers and pinch to zoom.</p>';
-    } else if (this.tab === 1) {
-      html +=
-        '<p>Gate distance from the keep</p><div class="pair">' +
-        [9, 12].map((d) => button('distance', d / 3 + ' tiles' + (this.gateDistance === d ? ' ✓' : ''), d)).join('') +
-        '</div>';
-      html += row('Gatehouse', '22 timber · 10 stone · Needs a clear tile on either side.');
-      html +=
-        '<div class="gaterow">' +
-        LANES.map((l, i) => button('gate', l.name + (r.gates[i] ? ' ✓' : ''), i, !ok && !r.gates[i])).join('') +
-        '</div>';
-      html += crafts
-        .map((n, i) =>
-          row(
-            n,
-            price(i) +
-              '<br>' +
-              [
-                'Harvest timber',
-                'Gather stone',
-                'Grow food',
-                'Add four beds',
-                'Draw a line · +7% gate health per section',
-                '+22% tower speed within 10 paces',
-                'Freezes a group once. Place beside a road.',
-              ][i],
-            button('place', 'Place', i, !ok || r.stock[0] < costs[i][0] || r.stock[1] < costs[i][1]),
-          ),
-        )
-        .join('');
-      html += row(
-        'Dismantle',
-        'Remove one structure and recover half its base materials. Gates stay in place.',
-        button('place', 'Remove', crafts.length, !ok),
-      );
-    } else if (this.tab === 2) {
-      html += row(
-        'Workforce',
-        r.available + ' idle · ' + r.population + ' of ' + r.beds + ' beds',
-        button('hire', 'Hire · 30 food', 0, !ok || r.stock[2] < 30 || r.population >= r.beds),
-      );
-      html +=
-        '<p>Neighboring trees and fields boost output by half. Quarries can reach rocks two tiles away. Upgrades cost 35 timber and 20 stone.</p>';
-      r.buildings.forEach((b, i) => {
-        if (b.kind > 3) return;
-        html += row(
-          crafts[b.kind] + ' ' + b.level,
-          b.kind < 3
-            ? b.workers +
-                (b.workers === 1 ? ' worker' : ' workers') +
-                ' · +' +
-                r.output(b) +
-                ' ' +
-                goods[b.kind].toLowerCase()
-            : 'Beds +' + 4 * b.level,
-          (b.kind < 3
-            ? button('minus', '−', i, !ok || b.workers === 0) + button('plus', '+', i, !ok || !r.available || b.workers >= 4)
-            : '') +
-            button('improve', '↑', i, !ok || b.level >= 3 || r.stock[0] < 35 || r.stock[1] < 20) +
-            button('locate', 'View', b.site),
-        );
-      });
-      if (!r.buildings.some((b) => b.kind < 4))
-        html += row('No workshops yet', 'Start with a farm or a lumber camp.', button('tab', 'Build', 1));
-    } else if (this.tab === 3) {
-      html += '<p>Each study costs 40 stone and 25 food. Your scholars need three waves to finish.</p>';
-      html += research
-        .map((n, i) =>
-          row(
-            n,
-            benefits[i],
-            button(
-              'study',
-              r.tech.includes(i) ? 'Learned' : i === r.study ? r.studyLeft + ' waves' : 'Study',
-              i,
-              !ok || r.tech.includes(i) || r.study >= 0 || r.stock[1] < 40 || r.stock[2] < 25,
-            ),
-          ),
-        )
-        .join('');
-    } else if (this.tab === 4) {
-      html += row(
-        'Merchant ship',
-        r.trip < 0 ? 'Ready to set sail' : ports[r.trip].name + ' · ' + r.tripLeft + ' waves left',
-        button('port', 'Visit'),
-      );
-      html += ports
-        .map((p, i) =>
-          row(
-            p.name,
-            p.cost + ' ' + (goods[p.pay] || 'gold') + ' for ' + p.reward + '<br>' + r.duration(i) + ' waves',
-            button('sail', 'Send', i, !ok || r.trip >= 0 || (p.pay === 3 ? g.gold : r.stock[p.pay]) < p.cost),
-          ),
-        )
-        .join('');
-    } else {
-      html += '<p>Send scouts to a misty landmark for 25 food to reveal a one-time reward.</p>';
-      html += r.finds
-        .map((site, i) =>
-          row(
-            discoveries[i],
-            r.scouted.includes(site) ? treasures[i] : 'Unexplored',
-            button('locate', 'View', site) +
-              button(
-                'scout',
-                r.scouted.includes(site) ? 'Found' : 'Scout',
-                site,
-                !ok || r.stock[2] < 25 || r.scouted.includes(site),
-              ),
-          ),
-        )
-        .join('');
-    }
-    el('ledger').innerHTML = html;
+    el('ledger').innerHTML = councilPage(g, this.tab, this.gateDistance);
   }
   private act(a: string, i: number) {
     const g = this.g,
@@ -363,6 +250,10 @@ export class Council {
       this.cancel();
       return;
     }
+    if (a === 'guide') {
+      this.ui.showGuide('income');
+      return;
+    }
     if (a === 'home') {
       this.view.home(true);
       this.close();
@@ -372,17 +263,22 @@ export class Council {
       const s = SITES[i];
       this.view.lookAt(s.x, s.z);
       this.close();
+      this.destination = i;
+      const find = r.finds.indexOf(i);
+      this.pin!.innerHTML = mark('pin') + (find >= 0 ? discoveries[find] : crafts[r.at(i)!.kind]);
+      this.prompt(button('tab', mark('right') + ' Back to ' + tabs[this.tab], this.tab));
       return;
     }
     if (a === 'port') {
-      this.view.lookAt(22, LANES[2].pts[0][1] + 3);
+      this.view.lookAt(landing.x, landing.z, true);
       this.close();
+      this.prompt('');
       return;
     }
     if (a === 'gate' && r.gates[i]) {
       this.close();
-      this.ui.select({ kind: 'gate', i });
       this.view.lookAt(g.gates[i].x, g.gates[i].z);
+      this.ui.select({ kind: 'gate', i });
       return;
     }
     if (a === 'frost' && g.phase === 'wave' && r.charges && g.enemies.length) {
@@ -392,20 +288,31 @@ export class Council {
       return;
     }
     if (g.phase !== 'build') return;
+    if (a === 'confirm' && this.pending >= 0) {
+      this.click({ kind: 'site', i: this.pending }, 0, 0, false, true);
+      return;
+    }
     if (a === 'distance') {
       this.gateDistance = i;
       this.draw();
       return;
     }
-    if (a === 'level') r.upgrade(g);
+    if (a === 'level' && r.upgrade(g)) this.ui.toast(stages[r.tier - 1] + ' · +8 keep health');
     if (a === 'event') r.choose(g, !!i);
     if (a === 'scout' && r.explore(g, i)) this.ui.toast(treasures[r.finds.indexOf(i)]);
-    if (a === 'hire' && r.population < r.beds && r.pay(0, 0, 30)) r.population++;
+    if (a === 'hire' && r.population < r.beds && r.pay(0, 0, 30)) {
+      r.population++;
+      this.ui.toast('Settler hired · Assign work in People');
+    }
     if (a === 'study' && r.study < 0 && !r.tech.includes(i) && r.pay(0, 40, 25)) {
       r.study = i;
       r.studyLeft = 3;
+      this.ui.toast(research[i] + ' started · 3 waves');
     }
-    if (a === 'sail') r.dispatch(g, i);
+    if (a === 'sail' && r.dispatch(g, i)) {
+      this.ui.toast(ports[i].name + ' · ' + ports[i].reward + ' in ' + waves(r.tripLeft));
+      el('ledger').scrollTop = 0;
+    }
     if (a === 'gate') {
       const err = r.gate(g, i, this.gateDistance);
       this.ui.toast(err || LANES[i].name + ' gate built');
@@ -453,15 +360,19 @@ export class Council {
     v.construction = null;
     if (!r || this.g.phase !== 'build') return;
     if (this.tab === 1 && this.panel) {
-      const sites = r.gates.flatMap((exists, i) => (exists ? [] : r.gateSlots(i, this.gateDistance)));
+      const pairs = r.gates.map((exists, i) => (exists ? [] : r.gateSlots(i, this.gateDistance)));
+      const sites = pairs.flat();
+      const blocked = pairs.filter((pair) => pair.some((i) => i == null || r.reserved(i) || this.g.towerAt(i))).flat();
       v.construction = {
         sites: sites.filter((s) => s != null),
-        ok: !sites.some((i) => i == null || r.reserved(i) || this.g.towerAt(i)),
+        ok: r.stock[0] >= 22 && r.stock[1] >= 10,
+        blocked,
         label: '',
       };
       return;
     }
     if (this.mode < 0) return;
+    if (this.pending >= 0) p = { kind: 'site', i: this.pending };
     if (p?.kind !== 'site') {
       if (this.anchor >= 0) v.construction = { sites: [this.anchor], ok: true, label: 'Wall start' };
       return;
@@ -481,10 +392,14 @@ export class Council {
     v.construction = {
       sites,
       ok: !error,
-      label: error || sites.length * cost[0] + ' timber · ' + sites.length * cost[1] + ' stone' + bonus,
+      label:
+        error ||
+        (this.pending >= 0
+          ? crafts[this.mode] + bonus
+          : sites.length * cost[0] + ' timber' + (cost[1] ? ' · ' + sites.length * cost[1] + ' stone' : '') + bonus),
     };
   }
-  click(p: Pick | null, px: number, py: number) {
+  click(p: Pick | null, px: number, py: number, touch = false, confirmed = false) {
     if (survey) {
       this.point(px, py, true);
       return true;
@@ -492,12 +407,30 @@ export class Council {
     const g = this.g,
       r = g.realm!;
     if (this.panel) this.close();
+    this.destination = -1;
     if (this.mode >= 0) {
+      if (!confirmed && this.pending >= 0) {
+        this.pending = -1;
+        this.prompt(
+          this.mode === crafts.length
+            ? 'Select a structure to dismantle.'
+            : this.anchor >= 0
+            ? 'Wall · Choose the other end.'
+            : crafts[this.mode] + ' · Select a free tile.',
+        );
+      }
       if (!p || p.kind !== 'site') {
         this.ui.toast('Choose open land');
         return true;
       }
       if (this.mode === crafts.length) {
+        const b = r.at(p.i);
+        if (!confirmed && b && b.kind < 7 && !g.towerAt(p.i)) {
+          this.pending = p.i;
+          const refund = costs[b.kind].map((n, i) => (n > 1 ? amount(i, Math.floor(n / 2)) : '')).join(' ');
+          this.prompt('<span>' + crafts[b.kind] + ' · Recover ' + refund + '</span>' + button('confirm', 'Remove'));
+          return true;
+        }
         const warning = r.remove(g, p.i);
         this.ui.toast(warning || 'Structure dismantled');
         if (!warning) {
@@ -517,6 +450,22 @@ export class Council {
         this.prompt('Wall · Pick the other end along the same row or column.');
         return true;
       }
+      if (!confirmed && (touch || innerWidth <= 600 || innerHeight <= 550)) {
+        this.pending = p.i;
+        const bill = costs[this.mode].map((n, i) => (n ? amount(i, n * sites.length) : '')).join(' ');
+        const yieldText =
+          this.mode < 3
+            ? r.available
+              ? ' · +' +
+                r.output({ kind: this.mode, site: p.i, workers: 1, level: 1 }) +
+                ' ' +
+                goods[this.mode].toLowerCase() +
+                '/wave'
+              : ' · No idle workers'
+            : '';
+        this.prompt('<span>' + crafts[this.mode] + ' · ' + bill + yieldText + '</span>' + button('confirm', 'Build'));
+        return true;
+      }
       const msg = r.build(g, this.mode, sites);
       if (msg) {
         this.ui.toast(msg);
@@ -530,14 +479,14 @@ export class Council {
     if (p?.kind === 'site') {
       const b = r.at(p.i);
       if (r.finds.includes(p.i)) {
-        this.show(5);
+        this.show(5, p.i);
         return true;
       }
       if (b && b.kind !== 4) {
         if (b.kind === 7) {
           const gate = g.gates.findIndex((v) => Math.hypot(v.x - SITES[p.i].x, v.z - SITES[p.i].z) === 3);
           if (gate >= 0) this.ui.select({ kind: 'gate', i: gate });
-        } else this.show(b.kind >= 5 ? 1 : 2);
+        } else this.show(b.kind >= 5 ? 1 : 2, p.i);
         return true;
       }
     }
@@ -551,11 +500,31 @@ export class Council {
     this.prompt('');
     return false;
   }
+  private updatePins() {
+    const available = !this.panel && this.mode < 0 && !this.ui.hl.selected && this.g.phase === 'build';
+    const place = (b: HTMLButtonElement, x: number, y: number, z: number) => {
+      const p = this.view.project(x, y, z);
+      const hidden = p.x < 46 || p.x > innerWidth - 46 || p.y < 42 || p.y > innerHeight - 25;
+      if (b.hidden !== hidden) b.hidden = hidden;
+      if (!b.hidden) b.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+    };
+    if (available) place(this.dock!, landing.x, -1.4, landing.z);
+    else if (!this.dock!.hidden) this.dock!.hidden = true;
+    if (available && this.destination >= 0) {
+      const s = SITES[this.destination];
+      place(this.pin!, s.x, 4, s.z);
+    } else if (!this.pin!.hidden) this.pin!.hidden = true;
+  }
   update(now: number) {
     const g = this.g,
       r = g.realm;
     if (!r) return;
+    this.updatePins();
     if (this.phase !== g.phase) {
+      const news = escapeText(r.story).replace(
+        /Harvest \+(\d+) \/ (\d+) \/ (\d+)/,
+        (_, w, s, f) => 'Harvest ' + [w, s, f].map((n, i) => amount(i, Number(n))).join(' '),
+      );
       this.phase = g.phase;
       saveGame(g);
       this.cancel();
@@ -563,11 +532,12 @@ export class Council {
         if (g.phase === 'build')
           this.prompt(
             g.wave === 1
-              ? 'Select grass for towers. Open Kingdom for gates and workshops.'
-              : 'Wave ' + g.wave + ' · ' + r.story,
+              ? 'Select grass to preview towers. Open Kingdom to build gates or trade.'
+              : '<span>Wave ' + g.wave + ' · ' + news + '</span>',
           );
         this.first = false;
-      } else if (g.phase === 'build') this.prompt(r.event >= 0 ? 'A visitor awaits in Kingdom · Town' : r.story);
+      } else if (g.phase === 'build')
+        this.prompt(r.event >= 0 ? 'A visitor awaits in Kingdom · Town' : '<span>' + news + '</span>');
     }
     if ((g.phase === 'build' || g.phase === 'draft') && now - this.lastSave > 800) {
       this.lastSave = now;
@@ -578,13 +548,14 @@ export class Council {
     if (key === this.last) return;
     this.last = key;
     values.forEach((v, i) => (el('stock' + i).textContent = String(v)));
-    el('city-open').textContent = r.event >= 0 ? 'Kingdom !' : 'Kingdom';
+    el('city-open').innerHTML = mark('town') + (r.event >= 0 ? 'Kingdom !' : 'Kingdom');
+    this.dock!.innerHTML = mark('ship') + 'Harbor' + (r.trip >= 0 ? ' · ' + waves(r.tripLeft) : '');
     const field = el('field');
     field.hidden = g.phase !== 'wave';
     const boss = champions[g.wave / 10 - 1];
     if (!field.hidden)
       field.innerHTML =
         (boss ? '<strong>' + boss + ' · ' + traits[g.wave / 10 - 1] + '</strong>' : '') +
-        button('frost', 'Freeze · ' + r.charges, 0, !r.charges || !g.enemies.length);
+        button('frost', mark('frost') + ' Freeze all · ' + r.charges, 0, !r.charges || !g.enemies.length);
   }
 }

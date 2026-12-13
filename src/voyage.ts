@@ -1,3 +1,5 @@
+import { mark } from './marks.ts';
+import { portrait } from './portraits.ts';
 import { realmName, seed, campaign, founded, expedition, terrain, size } from './world.ts';
 import { SITES } from './map.ts';
 import type { Sim } from './sim.ts';
@@ -132,7 +134,7 @@ export function setup() {
     ${select('difficulty', 'Difficulty', ['Standard', 'Easy', 'Hard'])}
     ${select('party', 'Expedition', partyNames)}
     <p id="bonus"></p>
-    <button class="main" type="submit">Survey island &nbsp; →</button>
+    <button class="main" type="submit">${mark('explore')} Survey island &nbsp; →</button>
   </section></form>`);
   const form = el<HTMLFormElement>('charter');
   const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
@@ -143,7 +145,20 @@ export function setup() {
     if (here.has(n)) field(n).value = here.get(n)!;
     if (!field(n).value) (field(n) as unknown as HTMLSelectElement).selectedIndex = 0;
   }
-  const bonus = () => (el('bonus').textContent = partyDetail[el<HTMLSelectElement>('charter-party').selectedIndex]);
+  const bonus = () => {
+    const i = el<HTMLSelectElement>('charter-party').selectedIndex;
+    const art = () =>
+      i === 3
+        ? portrait('ship')
+        : i === 5
+        ? portrait('keep', 2)
+        : i === 4
+        ? portrait('craft', 1, 6)
+        : i === 2
+        ? portrait('craft')
+        : portrait('worker');
+    el('bonus').innerHTML = art() + '<span><b>' + partyNames[i] + '</b><br>' + partyDetail[i] + '</span>';
+  };
   field('party').id = 'charter-party';
   field('party').onchange = bonus;
   bonus();
@@ -191,12 +206,12 @@ export function titleButtons() {
   const footer = document.querySelector('.title footer')!;
   const btn = document.createElement('button');
   btn.className = 'main';
-  btn.textContent = 'New kingdom';
+  btn.innerHTML = mark('town') + 'New kingdom';
   btn.onclick = setup;
   footer.prepend(btn);
   if (saves.length) {
     const load = document.createElement('button');
-    load.textContent = 'Continue kingdom';
+    load.innerHTML = mark('ship') + 'Continue kingdom';
     load.onclick = () => {
       const d = dialog(
         `<header>${closeButton}<small>LOCAL SAVES</small><h1>Return to your island</h1></header><section id="saves"></section>`,
@@ -204,6 +219,7 @@ export function titleButtons() {
       for (const s of saves) {
         const b = document.createElement('button');
         b.innerHTML =
+          portrait('keep', Math.min(7, Math.max(1, Number(s.data.realm?.tier) || 1))) +
           '<strong>' +
           escapeText(s.name) +
           '</strong><small>' +
