@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Four Roads</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%233fb3c8' d='M4 21V4h4v3h3V4h2v3h3V4h4v17z'/></svg>" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="edges"></div>
+
+    <div id="hud">
+      <section id="stats" class="panel ui">
+        <div><small>Keep</small><b id="hp"></b><span class="bar"><i id="hpbar"></i></span></div>
+        <div><small>Gold</small><b id="gold"></b></div>
+        <div><small>Gates</small><span id="gates"></span></div>
+        <button id="repair" hidden></button>
+      </section>
+
+      <section id="wave" class="panel ui">
+        <div class="line">
+          <button id="wavetoggle" aria-controls="incoming">
+            <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
+            <small id="wavenum"></small><span id="status"></span>
+          </button>
+          <button id="start" class="main"></button>
+        </div>
+        <table id="incoming"></table>
+      </section>
+    </div>
+
+    <nav id="controls" class="ui">
+      <button id="pause"></button>
+      <button id="speed"></button>
+      <button id="full">Full screen</button>
+    </nav>
+
+    <canvas id="mini" class="ui" width="480" height="336" aria-label="Minimap. Click to move the view."></canvas>
+    <ul id="perks" class="ui"></ul>
+    <div id="pop" class="panel ui" hidden></div>
+
+    <section id="draft" hidden>
+      <div class="inner ui">
+        <h2>Choose an upgrade</h2>
+        <div id="cards"></div>
+        <div class="next panel"><small>Next wave</small><ul id="draftnext"></ul></div>
+      </div>
+    </section>
+
+    <div id="toast" role="status"></div>
+    <div id="modal" class="ui" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
