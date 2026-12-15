@@ -1,0 +1,136 @@
+/* Town shares the illustrated field guide cover and the build picker's parchment rows. */
+#realm-ui #council {--pad:12px;gap:0;container-type:inline-size}
+#council header,#council footer {
+  display:flex;align-items:center;gap:8px;flex:none;
+}
+#council header {
+  padding:10px var(--pad);min-height:74px;gap:11px;
+}
+#council .realm-crest {
+  width:44px;height:55px;flex:none;margin-top:-10px;align-self:flex-start;
+  filter:drop-shadow(0 2px 1px #10261faa);
+}
+#council header button {margin-left:auto}
+#realm-ui #council h2 {font:800 31px/1 var(--royal)}
+#rank {display:block;font:900 12px/1.5 var(--body);color:var(--brass)}
+#council nav {border-bottom:2px solid #b38352}
+#council footer button,#ledger .event button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:36px;padding:5px 8px;font:400 16px var(--display);
+}
+#council footer {
+  justify-content:space-between;gap:6px;margin:0 var(--pad);padding:9px 0 12px;
+  border-top:1px solid var(--line);
+}
+#council footer small {font:800 12px/1.25 var(--body);text-align:center}
+#council footer .figure {--size:28px;background:none;box-shadow:none}
+#council footer .figure::before {transform:none;filter:drop-shadow(0 1px 1px #603b2638)}
+#council footer [data-do=home],#ledger .harvest button {
+  display:inline-flex;align-items:center;gap:4px;color:var(--teal);background:none;box-shadow:none;
+  border:none;padding:0 2px;font:400 15px var(--display);
+}
+#council footer [data-do=home]:hover,#ledger .harvest button:hover {color:#985021}
+#ledger {
+  flex:1 1 auto;min-height:0;padding:7px var(--pad) 10px;overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#cdb893 transparent;
+}
+#ledger>*+* {margin-top:9px}
+#ledger strong {display:block;font:400 18px/1.15 var(--display)}
+#ledger small {display:block;font:700 13px/1.25 var(--body);color:var(--soft)}
+#ledger .figure {--size:50px}
+#ledger .bill {display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;font-size:12px}
+#ledger .ledger-note {
+  display:flex;align-items:center;gap:6px;color:var(--soft);font:800 13px var(--body);
+}
+#ledger .event {
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 10px 12px;
+}
+#ledger .event strong {grid-column:1/-1;text-align:center}
+#ledger .event button {white-space:normal;font-size:15px}
+#ledger :is(.town-tier,.residents) {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:9px;
+}
+#ledger .town-tier strong span {color:var(--teal);white-space:nowrap;font-size:15px}
+#ledger .town-tier .bill {grid-column:1/-1}
+#ledger .town-tier button {
+  display:grid;align-content:center;justify-items:center;gap:3px;padding:5px 6px;
+  min-width:70px;min-height:52px;
+}
+#ledger .town-tier button small {color:inherit;font:900 12px var(--body)}
+#ledger .residents button {
+  display:inline-flex;align-items:center;justify-content:center;gap:3px;
+  min-width:60px;min-height:30px;padding:4px 8px;font:400 15px/1 var(--display);
+}
+#ledger .residents svg {width:16px;height:16px;margin-left:2px}
+@media (pointer:coarse) {
+  #ledger .residents button {min-height:40px}
+}
+#ledger .harvest {padding:5px 10px 10px}
+#ledger .harvest>div:first-child {display:flex;align-items:center;justify-content:space-between}
+#ledger .harvest button {min-height:29px}
+#ledger .harvest>div+div {--spacing:16px;display:flex;flex-wrap:wrap;gap:5px var(--spacing);margin-top:4px;overflow:clip}
+#ledger .harvest span {position:relative;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#ledger .harvest span+span::before {
+  content:"";position:absolute;left:calc(var(--spacing) / -2);inset-block:2px;border-left:1px solid var(--line);
+}
+#ledger .harvest span svg {width:20px;height:20px}
+#ledger .harvest b {font:400 16px/1 var(--display);color:var(--teal)}
+#ledger .harvest small {font-size:12px}
+#ledger .tower-materials summary,#ledger .material-pair>div {
+  display:flex;align-items:center;gap:6px;justify-content:space-between;
+}
+#ledger .tower-materials summary {cursor:pointer;min-height:35px}
+#ledger .tower-materials summary::-webkit-details-marker {display:none}
+#ledger .tower-materials summary:focus-visible {outline:2px solid var(--teal);outline-offset:-2px}
+#ledger .tower-materials summary:hover strong {color:var(--teal)}
+#ledger .tower-materials summary strong {margin-right:auto}
+#ledger .tower-materials summary>span {display:flex;gap:4px;align-items:center;font:400 15px var(--display);color:var(--teal)}
+#ledger .samples svg {width:24px;height:24px}
+#ledger .samples svg+svg {margin-left:-14px;margin-top:9px}
+#ledger .tower-materials[open] summary .mark {transform:rotate(90deg)}
+#ledger .tower-materials>small {margin:4px 0 6px}
+#ledger .material-pair {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 0;
+}
+#ledger .material-pair>div {grid-column:1/-1;font-size:13px;flex-wrap:wrap}
+#ledger .material-pair b {color:var(--teal)}
+#ledger .material-pair>div b {font:400 15px var(--display)}
+#ledger .material-pair button {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:2px 4px;
+  padding:7px;text-align:left;font:400 16px var(--display);white-space:normal;
+}
+#ledger .material-pair .supply-icon {width:24px;height:24px;grid-row:span 2}
+#ledger .material-pair button .mark {width:14px;height:14px;color:var(--teal)}
+#ledger .material-pair small {grid-column:2/-1;font-size:12px}
+@container (max-width:369px) {
+  #council header {min-height:65px;gap:7px}
+  #council .realm-crest {width:36px;height:45px}
+  #realm-ui #council h2 {font-size:26px}
+  #ledger :is(.town-tier,.residents) {gap:6px;padding:8px 6px}
+  #ledger .figure {--size:43px}
+  #ledger .material-pair button {gap:2px;font-size:15px;padding-inline:5px}
+  #ledger .harvest {padding-inline:5px}
+  #ledger .harvest>div+div {--spacing:10px}
+  #ledger .harvest span {gap:3px}
+  #ledger .harvest span svg {width:17px;height:17px}
+  #council footer small {font-size:11px}
+}
+@container (max-width:325px) {
+  #ledger .tower-materials .samples {display:none}
+  #council nav button {gap:3px;font-size:15px}
+  #ledger .material-pair .supply-icon {width:18px;height:18px}
+  #ledger .material-pair small {grid-column:1/-1}
+  #ledger .material-pair button {overflow-wrap:anywhere}
+  #ledger :is(.town-tier,.residents) strong {font-size:16px}
+  #ledger :is(.town-tier,.residents) button {min-width:62px;padding-inline:4px}
+}
+@media (max-width:600px), (max-height:740px) {
+  #realm-ui #council {--pad:10px}
+  #council footer {padding-block:6px 8px}
+}
+@media (max-height:550px) {
+  #council header {padding-block:5px;min-height:50px}
+  #realm-ui #council h2 {font-size:23px}
+  #council .realm-crest {margin-top:-5px;width:32px;height:40px}
+  #council footer {padding-block:4px 6px}
+}

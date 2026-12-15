@@ -1,6 +1,6 @@
-import {campaign,survey,seedNumber} from './world.ts';
+import {campaign} from './world.ts';
 import {Council} from './council.ts';
-import {restoreGame} from './voyage.ts';
+import {restoreGame} from './campaign.ts';
 import art from './assets/island.webp';
 import logo from './assets/island-logo.webp';
 import { loadTerrain } from './landscape.ts';
@@ -8,8 +8,14 @@ import { loadPaint } from './materials.ts';
 import { Sound } from './sound.ts';
 import './style.css';
 import './kingdom.css';
-import './mobile.css';
 import './guidance.css';
+import './interface.css';
+import './mobile.css';
+import './game-menus.css';
+import './tower-menu.css';
+import './council.css';
+import './council-build.css';
+import './council-people.css';
 import { BoardTouch } from './touch.ts';
 import { loadAssets } from './assets.ts';
 import { Sim } from './sim.ts';
@@ -45,23 +51,12 @@ const canvas = document.getElementById('world') as HTMLCanvasElement;
 const view = new View(canvas, document.getElementById('overlay') as HTMLCanvasElement);
 progress(88, 'Opening the gates...');
 await paintFrame();
-const newSeed = () => Math.floor(Math.random() * 2 ** 31);
-
-let sim = new Sim(campaign?seedNumber:newSeed());
+const sim = new Sim(crypto.getRandomValues(new Uint32Array(1))[0]);
 restoreGame(sim);
-let started = false;
 let ended = false;
 
 const sound = new Sound(document.getElementById('sound') as HTMLButtonElement);
 const ui = new Ui(view, {
-  begin: () => { started = true; view.intro = false; sound.begin(); last = performance.now(); requestAnimationFrame(frame); },
-  restart: () => {
-    sim = new Sim(newSeed());
-    view.reset();
-    view.home();
-    ui.attach(sim);
-    ended = false;
-  },
   fullscreen: () => {
     if (!document.fullscreenEnabled) return;
     const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -71,11 +66,14 @@ const ui = new Ui(view, {
 ui.attach(sim);
 const council=campaign?new Council(sim,view,ui):null;
 if(campaign){
-  started=true;view.intro=false;
+  view.intro=false;
   addEventListener('pointerdown',()=>sound.begin(),{once:true});
 }
 
 // ---------------------------------------------------------------- input
+
+// Back/forward navigation can restore a title or a game from before a defeat.
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 const keys = new Set<string>();
 const mouse = { x: 0, y: 0, inside: false, overUi: false, onMap: false };
@@ -130,7 +128,6 @@ addEventListener('pointermove', e => {
     drag.y = e.clientY;
   }
   mouse.onMap = e.target === canvas;
-  if(survey&&mouse.onMap&&!drag&&!press)council?.point(e.clientX,e.clientY);
 });
 
 addEventListener('pointerdown', e => { if(e.target !== canvas) view.skipOpening(); }, true);
@@ -178,7 +175,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if(k===' ' && (e.target as HTMLElement).closest('button'))return;
   keys.add(k);
-  if (!started || ended || e.repeat) return;
+  if (!campaign || ended || e.repeat) return;
   view.skipOpening();
   if (k === ' ') { e.preventDefault(); view.home(); }
   else if (k === 'q' || k === 'e') view.stepTurn(k === 'q' ? -1 : 1);
@@ -197,7 +194,7 @@ function panFromInput(dt: number): void {
   if (keys.has('d') || keys.has('arrowright')) dx++;
   if (keys.has('w') || keys.has('arrowup')) dz--;
   if (keys.has('s') || keys.has('arrowdown')) dz++;
-  if (!survey && mouse.inside && !mouse.overUi && !press && !drag && started && !ended) {
+  if (mouse.inside && !mouse.overUi && !press && !drag && campaign && !ended) {
     const ramp = (distance: number) => Math.max(0, 1 - distance / EDGE) ** 2;
     dx += ramp(innerWidth - mouse.x) - ramp(mouse.x);
     dz += ramp(innerHeight - mouse.y) - ramp(mouse.y);
@@ -217,14 +214,14 @@ let bank = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (started && !ended) panFromInput(dt);
+  if (campaign && !ended) panFromInput(dt);
   view.moveCamera(dt);
   // Checked every frame, because the map can move under a still mouse.
   const pointer = fingers.pending ?? (mouse.inside && mouse.onMap && !drag ? mouse : null);
-  ui.hl.hover = !survey && pointer ? view.pick(pointer.x,pointer.y) : null;
+  ui.hl.hover = pointer ? view.pick(pointer.x,pointer.y) : null;
   canvas.style.cursor = drag ? 'grabbing' : ui.hl.hover ? 'pointer' : 'default';
 
-  const running = started && !ended && !ui.paused;
+  const running = campaign && !ended && !ui.paused;
   const simDt = running ? dt * ui.speed : 0;
   bank += simDt;
   while (bank >= STEP) {
@@ -233,7 +230,7 @@ function frame(now: number): void {
   }
   council?.preview(ui.hl.hover);
   view.render(sim, dt, simDt, ui.hl);
-  if (started) ui.update();
+  if (campaign) ui.update();
   council?.update(now);
   sound.update(sim);
   sim.events.length = 0;
@@ -242,9 +239,9 @@ function frame(now: number): void {
     ui.select(null);
     ui.showEnd();
   }
-  if (started) requestAnimationFrame(frame);
+  if (campaign) requestAnimationFrame(frame);
 }
-// Render one warm-up frame behind the painting, then wait for Begin run.
+// The title screen only needs one frame behind the painting.
 frame(last);
 progress(100);
 

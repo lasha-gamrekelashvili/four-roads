@@ -1,5 +1,6 @@
 @import '@fontsource/lilita-one/latin-400.css';
 @import '@fontsource-variable/nunito';
+@import '@fontsource/alegreya-sc/latin-800.css';
 
 :root {
   color-scheme: light;
@@ -23,106 +24,24 @@ h1,h2,.row b,.tiles b,.card b,#wavenum,#stats b,.edge,button.main,#toast,#cleare
   font-family:var(--display);font-weight:400;line-height:1.1;
 }
 h2 {font-size:22px}
-button,.season {
+button {
   font:800 15px/1.24 var(--body); color:var(--ink);background:#fffdf7;
   border:1px solid var(--line);border-radius:9px;box-shadow:0 2px #d9caba;
   padding:7px 12px; cursor:pointer;white-space:nowrap;
 }
-button:hover:not(:disabled),.season:hover {background:#e1faf3;border-color:var(--teal)}
-button:active:not(:disabled),.season:active {translate:0 2px;box-shadow:none}
+button:hover:not(:disabled) {background:#e1faf3;border-color:var(--teal)}
+button:active:not(:disabled) {translate:0 2px;box-shadow:none}
 button:disabled {cursor:default;opacity:.62}
 :is(button,a,li):focus-visible {outline:3px solid var(--teal);outline-offset:3px}
 button.main {
-  background:linear-gradient(#ff9661,#ed6342);color:#fffdf0;
-  border:1px solid #bd4930;box-shadow:inset 0 2px #ffbe8e,0 3px #ad442d;
   font-size:17px;text-shadow:0 2px #a03423a8;
 }
-button.main:hover:not(:disabled) {background:linear-gradient(#ffac66,#ff7652);border-color:#ae482e}
 button.main kbd {border-color:#a94733;color:inherit;background:#b74633}
 kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;display:inline-block;
   border:1px solid #cfc3b5;border-bottom-width:3px;border-radius:6px;color:var(--soft);background:#fff}
-.panel,#mini,#controls,.edge,.card,#toast {
+.panel,.card,#toast {
   background:var(--panel); border:2px solid #fffefa;border-radius:14px;box-shadow:var(--relief);
 }
-/* ---- top row ---- */
-#hud { position: fixed; top: 26px; left: 26px; width: 388px; display: grid; gap: 6px; pointer-events: none; }
-#hud > * { pointer-events: auto; }
-#stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; padding: 10px 16px 12px; }
-#gates { display: flex; gap: 4px; margin-top: 3px; }
-#gates button { display: grid; gap: 4px; justify-items: center; width: 30px; padding: 2px 4px 5px; font-size: 14px; line-height: 1.2; }
-#gates i { display: block; width: 100%; height: 5px; background: #39404a; border-radius: 3px; overflow: hidden; }
-#gates em { display: block; height: 100%; background: #7fcf8e; }
-#gates .mid em { background: #f0b04c; }
-#gates .low em { background: var(--danger); }
-#gates .broken { background: #5b2017; border-color: var(--danger); }
-#gates .fight { border-color: #f0b04c; animation: throb-line 0.6s infinite alternate; }
-@keyframes throb-line { to { border-color: var(--danger); background: #ffe4c7; } }
-#repair { flex: 1 0 100%; }
-#stats div { display: grid; align-content: start; }
-#stats b { font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-#stats #gold { color: var(--gold); min-width: 3ch; }
-.bar { width: 110px; height: 5px; background: #39404a; border-radius: 3px; overflow: hidden; margin-top: 4px; }
-.bar i { display: block; height: 100%; background: var(--keep); transition: width 0.2s; }
-#stats.hurt { animation: hurt 0.45s; }
-@keyframes hurt { 0% { background: #c14332; } }
-
-#wave .line { display: flex; align-items: stretch; gap: 4px; padding: 4px; }
-#wavetoggle { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; background: none; border-color: transparent; text-align: left; font-variant-numeric: tabular-nums; }
-#status { overflow: hidden; text-overflow: ellipsis; }
-.chev { width: 12px; height: 12px; flex: none; align-self: center; fill: none; stroke: var(--soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-[aria-expanded=true] > .chev { transform: rotate(90deg); }
-#incoming { margin: 2px 13px 9px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-#incoming th { text-align: left; font-weight: 600; }
-#incoming td { padding: 1px 0 1px 12px; }
-#incoming .names th { padding: 1px 0 1px 6px; font-size: 12px; font-weight: 400; }
-#incoming .names .foe { gap: 3px; color: var(--soft); }
-#incoming .names i { width: 8px; height: 8px; }
-/* Line the numbers up with the names above them, past the coloured dot. */
-#incoming .names ~ tr td { padding-left: 17px; }
-#draftnext li { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 14px; }
-#draftnext li b { min-width: 44px; font-weight: 600; }
-.foe { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
-.foe i { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
-
-#controls { position: fixed; top: 26px; right: 26px; display: flex; gap: 6px; }
-#controls button { background: var(--panel); }
-#controls button:hover { background: #dcfaf5; }
-
-/* ---- bottom row ---- */
-#map-panel {position:fixed;left:26px;bottom:26px;display:grid;justify-items:center;gap:8px}
-#mini {display:block;cursor:crosshair;touch-action:none}
-#camera-controls {
-  display:flex;align-items:center;justify-content:center;isolation:isolate;
-  font:400 14px var(--display);height:60px;
-}
-#camera-controls button {
-  display:flex;align-items:center;justify-content:center;gap:4px;height:38px;
-  background:var(--panel);border:2px solid var(--stone);box-shadow:var(--relief);
-  color:var(--ink);font:inherit;touch-action:manipulation;
-}
-#camera-controls button:hover {background:#d5fbef;border-color:white;color:var(--teal)}
-#camera-controls button:active {box-shadow:0 2px #917f80}
-#camera-controls button:focus-visible {outline-color:#ffba56}
-#turn-left {border-radius:22px 0 0 22px;padding:0 18px 0 9px;margin-right:-13px}
-#turn-right {border-radius:0 22px 22px 0;padding:0 9px 0 18px;margin-left:-13px}
-#camera-controls button:not(#compass) svg {
-  width:18px;fill:none;stroke:var(--teal);stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round
-}
-#camera-controls #compass {
-  z-index:1;width:60px;height:60px;padding:2px;border-radius:50%;
-  box-shadow:0 2px #c5b5a5,0 4px 0 1px #224456bd,0 5px 9px #21374d2b;
-}
-#compass svg {width:100%;height:100%;font:400 11px var(--display)}
-#camera-controls #compass:hover {background:#ffda87}
-@media (pointer:coarse) { #camera-controls button {height:44px} #camera-controls span {display:none} }
-/* ---- markers pointing at fights off screen ---- */
-.edge { position: fixed; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 11px; background: var(--panel); font-variant-numeric: tabular-nums; }
-.edge i { width: 0; height: 0; border: 6px solid transparent; border-left: 10px solid #f0a04c; border-right: 0; }
-.edge.quiet i { border-left-color: var(--soft); }
-.edge.danger { background: #c14332; border-color: #f0604c; animation: throb 0.7s infinite alternate; }
-.edge.danger i { border-left-color: #fff; }
-@keyframes throb { to { background: #c9452f; } }
-
 /* ---- build menu ---- */
 #pop { position: fixed; width: 340px; max-height: calc(100vh - 24px); overflow: auto; padding: 10px; display: grid; gap: 6px; }
 #pop header { display: flex; align-items: center; gap: 8px; padding: 0 2px 2px 4px; }
@@ -197,63 +116,6 @@ kbd {font:900 12px var(--body);min-width:22px;padding:1px 5px;text-align:center;
   .edge.danger, #stats.hurt, #gates .fight { animation: none; }
 }
 
-@media (max-width: 860px) {
-  #hud { left: 12px; top: 12px; width: min(352px, calc(100vw - 24px)); }
-  #stats { padding: 7px 10px; gap: 5px; }
-  #controls { top: auto; right: 12px; bottom: 12px; gap: 4px; }
-  #controls button { padding: 7px; font-size: 13px; }
-  #map-panel {bottom:12px;left:12px;gap:6px}
-  #camera-controls, #camera-controls #compass {height:54px}
-  #camera-controls #compass {width:54px}
-  #camera-controls button {gap:2px}
-  #turn-left {padding-left:6px}
-  #turn-right {padding-right:6px}
-}
-@media (max-width: 550px) {
-  #controls { flex-direction: column; }
-  #controls button {justify-content:start}
-}
-@media (max-width: 510px) {
-  #stats b { font-size: 18px; }
-  #gates button { width: 24px; }
-}
-
-@media (max-width: 510px) {
-  #controls button { padding: 5px 8px; }
-}
-
-
-/* Limestone HUD with miniature enamel badges */
-#hud {gap:10px}
-#stats {padding:9px 13px 12px;gap:8px;align-items:center}
-#stats small {display:flex;align-items:center;gap:5px;font:900 12px var(--body);text-transform:uppercase;letter-spacing:.08em}
-#stats small svg {width:21px;height:21px;filter:drop-shadow(0 1px 1px #563b47a3)}
-#stats b {font-size:24px}
-#stats>div+div {border-left:1px solid var(--line);padding-left:12px}
-#gates button {background:#f4ede1;border-color:#ded3c6;font:400 15px var(--display);width:29px;border-radius:7px}
-#gates button:hover {background:#c9f1e9}
-#gates i,.bar {background:#e0d6ce;height:6px}
-#gates em {background:var(--keep)}
-#gates .broken {background:#f9b9a7}
-#wave .line {padding:6px 7px 8px;align-items:center}
-#wavetoggle {box-shadow:none;align-items:center;font-size:14px;gap:6px}
-#wavenum {color:var(--teal);font-size:17px}
-#start {padding:8px 12px}
-#controls {padding:4px;gap:0}
-#controls button {display:flex;align-items:center;justify-content:center;gap:6px;background:none;box-shadow:none;border:0;font-size:14px;padding:7px 10px}
-#controls button:hover {background:#d4f4ee}
-#controls button::before {content:"";width:15px;height:15px;background:var(--teal)}
-#pause.playing::before {clip-path:polygon(8% 0,38% 0,38% 100%,8% 100%,8% 0,62% 0,92% 0,92% 100%,62% 100%,62% 0)}
-#pause:not(.playing)::before {clip-path:polygon(10% 0,100% 50%,10% 100%)}
-#speed::before {clip-path:polygon(0 5%,50% 45%,50% 5%,100% 50%,50% 95%,50% 55%,0 95%)}
-#sound::before {clip-path:polygon(0 30%,28% 30%,66% 0,66% 100%,28% 70%,0 70%,0 30%,80% 30%,92% 16%,100% 50%,92% 84%,80% 70%,87% 50%,80% 30%)}
-#sound[aria-pressed=false]::before {background:var(--shade);clip-path:polygon(0 30%,28% 30%,66% 0,66% 100%,28% 70%,0 70%)}
-#controls #full::before {background:linear-gradient(var(--teal),var(--teal)) center/100% 100%;clip-path:polygon(0 0,42% 0,42% 17%,17% 17%,17% 42%,0 42%,0 0,58% 0,100% 0,100% 42%,83% 42%,83% 17%,58% 17%,58% 0,100% 0,100% 58%,83% 58%,83% 83%,58% 83%,58% 100%,100% 100%,100% 0,0 0,0 58%,17% 58%,17% 83%,42% 83%,42% 100%,0 100%)}
-#mini {border:5px solid var(--stone);border-radius:13px;width:210px;height:auto}
-.edge {font-size:17px;border-radius:10px;padding:6px 11px}
-.edge i {border-left-color:var(--coral)}
-.edge.danger {color:white}
-#toast {background:var(--ink);color:var(--stone);text-align:center;width:max-content;max-width:92vw}
 #pop {width:370px;max-width:calc(100vw - 24px);padding:13px;gap:9px}
 #pop header {padding-bottom:6px;border-bottom:1px solid var(--line)}
 #pop h2 small {font:800 14px var(--body);color:var(--teal)}
@@ -322,16 +184,8 @@ body:not(.title) #modal,#draft {
 }
 .title #modal footer .main {
   font-size:clamp(24px,min(2.35vw,4.6vh),44px);
-  border-color:#ffdf9c;background:linear-gradient(#ff9660,#ef5c34);
-  box-shadow:inset 0 3px #ffb376,0 4px #b7492d,0 7px #154c62,0 12px 15px #17617740;
 }
 .title footer svg {width:.86em;height:.86em;fill:currentColor;filter:drop-shadow(0 2px #902d2133)}
-.title #modal footer .season {
-  margin:4px auto 0;font:900 clamp(14px,1.26vw,22px) var(--body);padding:.32em 1em;
-  background:#ccf6ef;border:1px solid #f7fff5;box-shadow:0 3px #248e99;border-radius:2em
-}
-.season b {color:var(--teal)}
-.season b::after {content:"  \203A"}
 .title #modal footer>*:is(:hover,:focus-visible) {filter:brightness(1.06);transform:translateY(-3px) scale(1.025)}
 .title #modal footer>*:active {transform:translateY(2px)}
 @media(max-aspect-ratio: 3/2) {
@@ -353,10 +207,6 @@ body:not(.title) #modal,#draft {
   .title #modal footer .main {font-size:19px}
 }
 @media(max-width:860px) {
-  #controls button {padding:6px;font-size:13px}
-  #mini {width:149px;height:auto}
-  #stats>div+div {padding-left:8px}
-  #stats b {font-size:20px}
   #modal .panel {padding:14px}
 }
 @media(max-width:720px) {
@@ -370,16 +220,6 @@ body:not(.title) #modal,#draft {
   #cards p {font-size:14px}
 }
 @media(max-width:510px) {
-  #gates button {width:23px;padding:2px}
-  #stats>div+div {padding-left:5px}
-  .bar {width:84px}
-  #stats small {font-size:11px}
-  #stats b {font-size:18px}
-  #wavenum,#start {font-size:15px}
-  #start {padding:8px}
-  #wavetoggle {font-size:12px;padding:4px}
-  #incoming {margin:5px;font-size:12px}
-  #incoming td,#incoming .names th {padding-left:4px}
   .facts {gap:6px;padding-left:0;font-size:12px}
   #modal .tiles.score {grid-template-columns:1fr}
   #modal .tiles.score li {display:flex;align-items:center;gap:10px}

@@ -1,4 +1,4 @@
-import { campaign, survey, distance, hill, founded } from './world.ts';
+import { campaign, distance, hill } from './world.ts';
 import * as THREE from 'three';
 import { TILE, MAP_W, MAP_H, centerX, centerZ, poseAt, springX, streamAt, LANES, distToRoad } from './map.ts';
 export const width = MAP_W;
@@ -13,8 +13,6 @@ const heights = new Map<number, number>();
 const key = (i: number, j: number) => i + 64 * j;
 const peak = (d: number) => (d >= 30 ? lowland : d >= 18 ? mid : 0);
 
-// Sample the same island before and after founding. Only Classic has a
-// predetermined hilltop keep and surrounding terraced slopes.
 for (let j = -sizeZ; j <= sizeZ; j++)
   for (let i = -sizeX; i <= sizeX; i++) {
     const x = i * TILE,
@@ -65,7 +63,7 @@ export const tileKey = (x: number, z: number) => key(Math.round(x / TILE), Math.
 // Only the road itself is graded. Bends and timber decks have flat landings.
 export const grades = LANES.map((lane) => {
   const tiles: Grade[] = [];
-  if (!founded) return tiles;
+  if (!campaign) return tiles;
   for (let d = 0; d < lane.len; d += TILE) {
     const pose = poseAt(lane, lane.len - d, { x: 0, z: 0, heading: 0 });
     const x = Math.round(pose.x),
@@ -118,9 +116,15 @@ function gradeAt(t: Grade, x: number, z: number) {
   return t.y + (u < 0 ? t.start - t.y : t.end - t.y) * Math.min(1, Math.abs(u));
 }
 
+// Keep the paving pattern continuous across a road and its side paths.
+export function roadUV(uv: number[], x: number, z: number) {
+  uv.push((x + 2.77 + z * 0.08) / 6, (z + 3.18 - x * 0.06) / 6);
+}
+
 export function laneSurface(index: number, picking = false) {
   const positions: number[] = [],
     uv: number[] = [];
+  // Use the full tile at turns, matching the straight paving and gate footprint.
   for (const t of grades[index]) {
     if ((!picking && t.bridge) || (index && t.x === centerX && t.z === centerZ)) continue;
     const dx = t.dx || (!t.dz ? 1 : 0),
@@ -139,7 +143,7 @@ export function laneSurface(index: number, picking = false) {
         const x = t.x + dx * u + dz * v,
           z = t.z + dz * u - dx * v;
         positions.push(x, gradeAt(t, x, z), z);
-        uv.push((x + 2.77 + z * 0.08) / 6, (z + 3.18 - x * 0.06) / 6);
+        roadUV(uv, x, z);
       }
     }
   }
@@ -158,6 +162,5 @@ export function roadY(x: number, z: number) {
   return mid * THREE.MathUtils.clamp((d - 16.5) / 3, 0, 1) + (lowland - mid) * THREE.MathUtils.clamp((d - 28.5) / 3, 0, 1);
 }
 export function surfaceY(x: number, z: number) {
-  if (survey) return groundY(x, z);
   return distToRoad(x, z) < half ? roadY(x, z) : groundY(x, z);
 }

@@ -1,0 +1,53 @@
+/* Kingdom Build shares the parchment rows and portraits of the tower picker. */
+#ledger .build-book {container-type:inline-size;padding:4px 0 7px}
+#ledger .build-book .figure {--size:50px}
+#ledger .build-book strong {color:var(--ink);font:400 18px/1.1 var(--display)}
+#ledger .fort-side {
+  display:grid;grid-template-columns:auto auto 1fr;align-items:center;
+  gap:5px 9px;padding:6px 0 9px;
+}
+#ledger .fort-side .figure {grid-row:span 2}
+#ledger .fort-side>small {margin:0;font-size:12px;color:var(--soft)}
+#ledger .fort-side>div {display:flex;gap:5px;grid-column:2/-1}
+#ledger .fort-side button {
+  flex:1;min-width:0;padding:4px 2px;min-height:35px;
+  font:400 15px/1.1 var(--display);
+}
+#ledger .fort-side button small {display:block;color:inherit;font:800 11px/1.1 var(--body);margin:2px 0 0}
+#ledger .fort-side button:has(.mark) {border-color:#bd7935;color:#81441c}
+#ledger .fort-side .mark {width:13px;height:14px;margin-right:2px;vertical-align:-1px;fill:#eb6435;stroke:#a4401f}
+#ledger .plans-title {
+  display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);
+  padding-top:6px;margin:4px 0 9px;
+}
+#ledger .plans-title button {min-height:32px;display:flex;align-items:center;gap:5px;padding:0 7px;font:400 15px var(--display)}
+#ledger .plans-title .mark {width:16px;height:16px}
+#ledger .plans-title small {font:800 12px var(--body);margin:0;color:var(--soft)}
+#ledger .building-plans {display:flex;flex-direction:column;gap:8px}
+#ledger .building-plans .menu-row {
+  display:flex;align-items:center;gap:9px;padding:7px 8px;text-align:left;
+  white-space:normal;color:var(--ink);width:100%;
+}
+#ledger .plan-info {display:flex;flex-direction:column;flex:1;min-width:0;gap:2px}
+#ledger .plan-info small {font:700 12px/1.2 var(--body);margin:0;color:var(--soft)}
+#ledger .plan-info .bill {display:flex;flex-wrap:wrap;gap:2px 8px;margin:0;font:900 12px/1.1 var(--body)}
+#ledger .building-plans .menu-action {
+  display:grid;place-items:center;min-width:64px;min-height:41px;flex:none;
+}
+#ledger .building-plans button:enabled:is(:hover,:focus-visible) {border-color:var(--teal)}
+#ledger .building-plans button:enabled:is(:hover,:focus-visible) .menu-action {filter:brightness(1.1)}
+#ledger .building-plans button:disabled {opacity:1}
+@container (max-width:345px) {
+  #ledger .fort-side {gap:4px 6px;padding-block:4px 7px}
+  #ledger .fort-side>small {text-align:right}
+  #ledger .fort-side>div {grid-column:1/-1}
+  #ledger .fort-side .figure {grid-row:auto;--size:40px}
+  #ledger .building-plans .menu-row {gap:6px;padding:6px}
+  #ledger .building-plans .menu-action {min-width:55px}
+  #ledger .building-plans .figure {--size:43px}
+  #ledger .plan-info .bill {column-gap:4px}
+}
+@container (max-width:292px) {
+  #ledger .fort-side button {font-size:14px}
+  #ledger .plans-title small {display:none}
+}

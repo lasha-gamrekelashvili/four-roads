@@ -3,12 +3,14 @@
 import * as T from 'three';
 import { towerModel } from './models.ts';
 import { gateModel, PLANKS, stoneWallModel, palisadeModel } from './castle.ts';
-import { skiff } from './harbor.ts';
-import { hall, workshop, walker } from './village.ts';
+import { hall, workshop } from './village.ts';
+import { walker } from './workers.ts';
 import { enemyGeometry } from './raiders.ts';
+import { SQUAD_ORDER } from './infantry.ts';
+import { squadModel } from './infantry-view.ts';
 import { ENEMIES, type EnemyId, type TowerId } from './config.ts';
 
-type Subject = TowerId | EnemyId | 'gate' | 'keep' | 'ship' | 'worker' | 'craft';
+type Subject = TowerId | EnemyId | 'gate' | 'keep' | 'worker' | 'craft' | 'squad';
 const ready = new Set<string>();
 let photograph: (id: Subject, level: number, kind: number) => string;
 
@@ -31,10 +33,10 @@ export function portraitRenderer(renderer: T.WebGLRenderer) {
     const foe = id in ENEMIES ? enemyGeometry(id as EnemyId) : null;
     const model = foe
       ? new T.Mesh(foe, material)
+      : id === 'squad'
+      ? squadModel(SQUAD_ORDER[kind], level)
       : id === 'worker'
-      ? walker(0)
-      : id === 'ship'
-      ? skiff()
+      ? walker(3)
       : id === 'keep'
       ? hall(level)
       : id === 'gate'
@@ -46,16 +48,12 @@ export function portraitRenderer(renderer: T.WebGLRenderer) {
           : palisadeModel(0)
         : workshop(kind, level)
       : towerModel(id as TowerId, level, ['archers', 'spikes', 'masons'].includes(id)).root;
-    if (id === 'worker') {
-      model.children[1].position.y = model.children[2].position.y = 0.3;
-      model.children[3].visible = false;
-    }
     scene.add(model);
     const prev = renderer.getRenderTarget(),
       color = renderer.getClearColor(new T.Color()),
       alpha = renderer.getClearAlpha();
     try {
-      camera.position.set(id === 'ship' ? -8 : 4, foe ? 2.4 : 4.8, 8).multiplyScalar(5);
+      camera.position.set(4, foe ? 2.4 : 4.8, 8).multiplyScalar(5);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld();
       // Measure the projected vertices so flags and tall spires fit the same frame.

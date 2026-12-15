@@ -176,6 +176,43 @@ export function gateModel(look: GateLook): THREE.Group {
     wall.position.x = x;
     g.add(wall);
   }
+  if (look.road && !look.compact && !look.broken) {
+    const deck = stone ? 5.18 : 4.34;
+    const poles = shape('gate-colours', k => {
+      for (const sign of [-1,1]) {
+        const x = sign * 3;
+        k.add(0x754030, cyl(.048,.074,2.48,6).translate(x,1.22,0));
+        k.add(0xffc357, cyl(.025,.155,.28,6).translate(x,2.55,0));
+      }
+    });
+    poles.position.y = deck;
+    g.add(poles);
+    const flags = [-3,3].map(x => {
+      const flag = shape('valley-standard', k => {
+        for (let i=0;i<9;i++) {
+          const y = .092*Math.sin(i*.92);
+          k.add(i===1 ? 0xffce55 : 0xe5452e,box(.213,1-.077*i,.058).translate(.1+i*.2,y,.087*Math.sin(i*.83)));
+        }
+      });
+      flag.position.set(x,deck+1.92,0);
+      g.add(flag);
+      return flag;
+    });
+    g.userData.flutter = (time: number, turn: number) => {
+      flags.forEach((flag,i) => {
+        const phase = time*2.75 + i*.84;
+        flag.rotation.y = .22 - turn + .21*Math.sin(phase);
+        flag.rotation.z = -.08 + .076*Math.cos(phase*1.31);
+      });
+    };
+    g.add(shape('gate-lanterns', k => {
+      for (const x of [-3,3]) for (const z of [-1.49,1.49]) {
+        const u = x - Math.sign(x)*.87;
+        k.add(0x5d3a2c,box(.35,.095,.35).translate(u,2.17,z),box(.33,.105,.33).translate(u,1.68,z));
+        k.glow(0xffc950,box(.267,.41,.25).translate(u,1.92,z));
+      }
+    }));
+  }
   if (look.broken) {
     const rubble = boardMat('#8a5226', '#ab7038', '#5a3413');
     for (const [x, z, a] of [

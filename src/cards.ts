@@ -33,6 +33,7 @@ export interface Mods {
   kegs: boolean;
   nightShift: number;
   killZone: number;
+  specialty: Partial<Record<TowerId, Specialty>>;
 }
 
 const each = (): Record<TowerId, number> => ({
@@ -47,7 +48,7 @@ export const newMods = (): Mods => ({
   chains: 0, chainGain: false, conduct: false,
   mineMul: 1, beaconRate: 0,
   bounty: 1, interest: 0, loneWolf: 0, mastery: 0, lastStand: 0,
-  gateHp: 1, wallRange: 0, kegs: false, nightShift: 0, killZone: 0,
+  gateHp: 1, wallRange: 0, kegs: false, nightShift: 0, killZone: 0, specialty: {},
 });
 
 /** What a card may touch besides the mods. */
@@ -68,6 +69,7 @@ export interface Card {
   wall?: boolean;
   /** Teaches you a new building and gives you the first one free. */
   unlock?: boolean;
+  specialty?: Specialty;
   max: number;
   apply: (g: CardTarget) => void;
 }
@@ -129,4 +131,31 @@ CARDS.push(
  {id:'realm-skill',name:'Veteran crews',max:100,text:'All towers gain 8% damage.',apply:g=>{g.mods.dmgAll+=.08}},
  {id:'realm-fort',name:'City guard',max:100,text:'Repair the keep for 6 and increase maximum health by 2.',apply:g=>{g.maxHp+=2;g.hp=Math.min(g.maxHp,g.hp+6)}},
 );
-export const CARD_BY_ID = new Map(CARDS.map(c => [c.id, c]));
+// Each combat family gets one dedicated draft, separate from the random pool.
+const branches = [
+  ['arrow', 'rapid', 'Rapid fire', 'Shoot 55% faster.'],
+  ['arrow', 'power', 'Power shot', 'Deal 90% more damage per shot, but fire 20% slower.'],
+  ['arrow', 'bounce', 'Trick shot', 'Each arrow bounces to two more enemies.'],
+  ['cannon', 'siege', 'Siege shells', 'Deal double damage to bosses and armoured enemies.'],
+  ['cannon', 'blast', 'Wide blast', 'Increase the blast radius by 50%.'],
+  ['cannon', 'reload', 'Quick fuse', 'Fire 45% faster.'],
+  ['frost', 'drift', 'Snowdrift', 'Chill lasts twice as long.'],
+  ['frost', 'blizzard', 'Blizzard', 'Increase the chill radius by 60%.'],
+  ['frost', 'icicle', 'Ice lances', 'Deal triple damage to enemies already chilled.'],
+  ['tesla', 'storm', 'Chain storm', 'Strike up to three more enemies per bolt.'],
+  ['tesla', 'surge', 'Power surge', 'The first target takes double damage.'],
+  ['tesla', 'arc', 'Long arc', 'Increase tower range and jump distance by 35%.'],
+  ['archers', 'crossfire', 'Crossfire', 'Hit a second enemy with each shot.'],
+  ['archers', 'longbow', 'Eagle eye', 'Gain 35% range and 20% damage.'],
+  ['archers', 'guard', 'Gate guard', 'Deal double damage to enemies attacking a gate.'],
+  ['spikes', 'barbs', 'Steel barbs', 'Deal 50% more damage.'],
+  ['spikes', 'snare', 'Bramble snare', 'Chill attackers at this gate for 1 second on every hit.'],
+  ['spikes', 'finish', 'Closing jaws', 'Deal triple damage to attackers below half health.'],
+] as const;
+
+export type Specialty = typeof branches[number][1];
+export const SPECIALTIES: Card[] = branches.map(([tower, specialty, name, text]) => ({
+  id: `spec-${specialty}`, tower, specialty, name, text, max: 1,
+  apply: g => { g.mods.specialty[tower] = specialty; },
+}));
+export const CARD_BY_ID = new Map([...CARDS, ...SPECIALTIES].map(c => [c.id, c]));

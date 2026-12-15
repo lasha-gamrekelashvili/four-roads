@@ -1,8 +1,9 @@
+import {REGIONAL_ENEMIES, type RegionalId} from './invasions.ts';
 import {campaign} from './world.ts';
 // Every number you would want to tweak while play-testing lives in this file.
 
 export type TowerId = 'arrow' | 'cannon' | 'frost' | 'tesla' | 'mine' | 'beacon' | 'archers' | 'spikes' | 'masons';
-export type EnemyId = 'grunt' | 'runner' | 'swarm' | 'brute' | 'boss';
+export type EnemyId = 'grunt' | 'runner' | 'swarm' | 'brute' | 'boss' | RegionalId;
 
 export const START_GOLD = 230;
 export const KEEP_HP = 20;
@@ -113,6 +114,7 @@ export const TESLA_JUMP = 5;
 export const TESLA_FALLOFF = 0.8;
 
 export interface EnemyDef {
+  trait?: string;
   name: string;
   hp: number;
   speed: number;
@@ -128,6 +130,7 @@ export interface EnemyDef {
 }
 
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
+  ...REGIONAL_ENEMIES,
   grunt: { name: 'Grunt', hp: 34, speed: 3.4, armor: 0, gold: 5, leak: 1, bash: 3, size: 1, color: 0xd1493c },
   runner: { name: 'Runner', hp: 22, speed: 6.4, armor: 0, gold: 5, leak: 1, bash: 2, size: 0.8, color: 0xf08a3c },
   swarm: { name: 'Swarmling', hp: 11, speed: 4.2, armor: 0, gold: 2, leak: 1, bash: 1.2, size: 0.6, color: 0xe0569a },
@@ -135,7 +138,7 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
   boss: { name: 'Warlord', hp: 900, speed: 1.8, armor: 6, gold: 80, leak: 10, bash: 26, size: 2.6, color: 0x5a1c5c },
 };
 
-export const ENEMY_ORDER: EnemyId[] = ['grunt', 'runner', 'swarm', 'brute', 'boss'];
+export const ENEMY_ORDER: EnemyId[] = campaign ? Object.keys(REGIONAL_ENEMIES) as RegionalId[] : ['grunt', 'runner', 'swarm', 'brute', 'boss'];
 
 /** Enemy health multiplier for a wave (1-based). */
 export const hpScale = (wave: number) => 1 + 0.3 * (wave - 1) + 0.035 * (wave - 1) ** 2;

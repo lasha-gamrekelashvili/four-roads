@@ -1,4 +1,6 @@
-import { campaign, survey, distance } from './world.ts';
+import { climate, weatherStone } from './climate.ts';
+import { valleyLand } from './valley.ts';
+import { campaign, distance } from './world.ts';
 import * as THREE from 'three';
 import { TILE, spanAt, streamAt, LANES, distToRoad, mulberry32 } from './map.ts';
 import { Kit, box, cyl } from './kit.ts';
@@ -12,7 +14,37 @@ export { groundY, footingY, roadY, keepY, surfaceY, lowland, seaLevel, width, he
 type Point = [number, number, number];
 const turf = winter ? 0xe2effb : 0xcadd65;
 const stone = [0xa99bae, 0xb9aeb7, 0x9f95aa, 0xb2a7b6, 0xc8bcc4];
-function escarpments(rock: Kit) {
+// Every top, bank and water surface shares the same displaced corners.
+// Bow the banks at turns without moving a tile centre, wall or road edge.
+function contours() {
+  const offsets = new Map<number, [number,number]>();
+  function at(x: number, z: number): [number,number] {
+    const key = Math.round(x/3 + .5) + 64 * Math.round(z/3 + .5);
+    const cached = offsets.get(key);
+    if (cached) return cached;
+    let dx = 0, dz = 0;
+    if (campaign && Math.abs(x) < width/2 && Math.abs(z) < height/2 &&
+        Math.max(Math.abs(x),Math.abs(z)) > 25.5 && distToRoad(x,z) > 2.15) {
+      const cells = [[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j]) => ({
+        i, j, y: groundY(x+i*half,z+j*half),
+      }));
+      if (cells.some(c => !valleyLand((x+c.i*half)/TILE,(z+c.j*half)/TILE))) return [x,z];
+      for (const {i,j,y} of cells) {
+        if (cells.filter(c => c.y === y).length !== 1) continue;
+        const pull = y < lowland ? .68 : .36;
+        dx += pull*i; dz += pull*j;
+      }
+      dx += .16*Math.sin(x*3.11+z*1.52);
+      dz += .16*Math.cos(x*1.31-z*2.16);
+    }
+    const p: [number,number] = [x+dx,z+dz];
+    offsets.set(key,p);
+    return p;
+  }
+  return at;
+}
+
+function escarpments(rock: Kit, atCorner: ReturnType<typeof contours>) {
   const positions: number[] = [],
     colors: number[] = [],
     color = new THREE.Color();
@@ -25,10 +57,12 @@ function escarpments(rock: Kit) {
   function edge(x: number, z: number, dx: number, dz: number, top: number, bottom: number, clear: boolean) {
     const h = top - bottom,
       angle = Math.atan2(dx, dz);
+    const [ax,az] = atCorner(x+(dx-dz)*half,z+(dz+dx)*half);
+    const [bx,bz] = atCorner(x+(dx+dz)*half,z+(dz-dx)*half);
     const point = (along: number, depth: number, y: number): Point => [
-      x + dx * (half + depth) + dz * along,
+      ax + (bx-ax) * (along/3 + .5) + dx * depth,
       y,
-      z + dz * (half + depth) - dx * along,
+      az + (bz-az) * (along/3 + .5) + dz * depth,
     ];
     // Endpoints meet on the tile boundary. Where a trail runs along the
     // foot of the cliff, keep the verge free of rocks and overhangs.
@@ -93,8 +127,7 @@ function escarpments(rock: Kit) {
   // Break up the square outer corners of a shelf where three lower lawns meet.
   // Keep the mass near the tile junction so all the foundations stay clear.
   function corner(x: number, z: number, dx: number, dz: number, top: number) {
-    const u = x + half * dx,
-      v = z + half * dz;
+    const [u,v] = atCorner(x + half * dx,z + half * dz);
     const foot = groundY(x + TILE * dx, z + TILE * dz);
     if (foot >= top || groundY(x + TILE * dx, z) !== foot || groundY(x, z + TILE * dz) !== foot) return;
     if (distToRoad(u, v) < 2.7 || rand() < 0.19) return;
@@ -136,18 +169,33 @@ export function terraces(map: THREE.Texture) {
   const pos: number[] = [],
     uv: number[] = [],
     rock = new Kit(),
-    facesBuilder = escarpments(rock);
+    atCorner = contours(),
+    facesBuilder = escarpments(rock,atCorner);
+  const lakePos: number[] = [], lakeColors: number[] = [];
+  const ice = new THREE.Color(0x9cdeff);
+  const lakeColor = new THREE.Color(), shallows = new THREE.Color(winter ? 0xbfeafa : 0x50d4cd);
+  function waterVertex(x: number, z: number) {
+    lakePos.push(x,lowland-.52,z);
+    const depth = Math.min(1, Math.hypot(x+41,z+11)/13, Math.hypot(x-32,z-43)/9, Math.hypot(x-48,z-2)/7);
+    lakeColor.setHex(winter ? 0x8adaed : 0x1a90b4).lerp(shallows,depth);
+    const {side,amount} = climate(x,z);
+    if (side===0) lakeColor.lerp(ice,amount*.9);
+    lakeColors.push(lakeColor.r,lakeColor.g,lakeColor.b);
+  }
   const bed = (x: number, z: number) => {
     const t = profile.get(tileKey(x, z));
-    if (t && !t.bridge) return Math.min(t.y, t.start, t.end) - 0.08;
+    // The paving already sits above the terrain. A recessed tile creates
+    // tiny grass-topped cliffs along otherwise level road edges.
+    if (t && !t.bridge) return Math.min(t.y, t.start, t.end);
     return groundY(x, z);
   };
   for (let j = -sizeZ; j <= sizeZ; j++)
     for (let i = -sizeX; i <= sizeX; i++) {
+      if (campaign && !valleyLand(i,j)) continue;
       const x = i * TILE,
         z = j * TILE,
         y = groundY(x, z);
-      const road = !survey && distToRoad(x, z) < half;
+      const road = distToRoad(x, z) < half;
       const bridge = road && spanAt(x, z);
       const ramp = !campaign && road && [18, 30].includes(distance(x, z));
       const floor = !campaign && bridge ? y - 1.95 : bed(x, z);
@@ -159,14 +207,14 @@ export function terraces(map: THREE.Texture) {
         [1, 1],
         [1, -1],
       ]) {
-        const u = x + dx * half,
-          v = z + dz * half;
+        const [u,v] = atCorner(x + dx*half,z + dz*half);
+        if (campaign && streamAt(x,z)) waterVertex(u,v);
         pos.push(u, ramp ? roadY(u, v) - 0.08 : floor, v);
         uv.push(0.5 + u / width, 0.5 - v / height);
       }
-      if (streamAt(x, z)) {
+      if (!campaign && streamAt(x, z)) {
         rock.add(winter ? 0x8bdaee : 0x52ced7, box(3, 0.1, 3).translate(x, lowland - 0.57, z));
-      } else if (bridge) {
+      } else if (!campaign && bridge) {
         rock.add(0x50cad9, box(3, 0.09, 3).translate(x, floor + 1.29, z));
       }
       for (let n = 0; n < 4; n++) {
@@ -188,10 +236,20 @@ export function terraces(map: THREE.Texture) {
   g.computeVertexNormals();
   const lawn = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map }));
   lawn.receiveShadow = true;
+  if (lakePos.length) {
+    const surface = new THREE.BufferGeometry();
+    surface.setAttribute('position', new THREE.Float32BufferAttribute(lakePos,3));
+    surface.setAttribute('color', new THREE.Float32BufferAttribute(lakeColors,3));
+    surface.computeVertexNormals();
+    const water = new THREE.Mesh(surface,new THREE.MeshLambertMaterial({vertexColors:true}));
+    water.receiveShadow = true;
+    lawn.add(water);
+  }
   const cliff = new THREE.Mesh(rock.joined(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   cliff.receiveShadow = cliff.castShadow = true;
   const faces = new THREE.Mesh(facesBuilder.geometry(), cliff.material);
   faces.receiveShadow = faces.castShadow = true;
+  if (campaign) [cliff.geometry, faces.geometry].forEach(weatherStone);
   return { lawn, cliff, faces };
 }
 

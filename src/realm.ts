@@ -1,88 +1,49 @@
-import { SITES, centerX, centerZ, siteAt, TILE, distToRoad, streamAt } from './map.ts';
-import { deposit, expedition, ratings, resources, noise, distance, directions } from './world.ts';
+import { OUTER, RING, SITES, centerX, centerZ, siteAt, TILE, streamAt } from './map.ts';
+import { deposit, ratings, distance, directions, hill } from './world.ts';
+import { supplies, supplyAt, type SupplyId } from './supplies.ts';
 import type { Sim } from './sim.ts';
-import { gateCost, gatePlotAt, lanePlots, type GatePlot } from './gate-plots.ts';
-import type { Group } from './config.ts';
+import { gateCost, gatePlotAt, lanePlots, outerSides, type GatePlot } from './gate-plots.ts';
 export const stages = ['Settlement', 'Stronghold', 'Citadel', 'Royal court', 'Capital', 'Imperial city', 'Eternal kingdom'];
 export const milestones = [1, 6, 16, 31, 46, 66, 86];
 export const goods = ['Timber', 'Stone', 'Food'];
-export const crafts = ['Woodcutters', 'Quarry', 'Farm', 'Cottage', 'Wall', 'Watch post', 'Frost rune'];
+export const crafts = ['Woodcutters', 'Quarry', 'Farm', 'Cottage', 'Wall', 'Stockhouse'];
+export const STOCKHOUSE = 5;
+export const CUT_WAVES = 3;
+export const REGROW_WAVES = 12;
+export const LOGGING_RADIUS = 2;
+const craftTiers = [
+  ['Woodcutters', 'Timber yard', 'Sawmill'],
+  ['Quarry', 'Stoneworks', 'Deep quarry'],
+  ['Farm', 'Windmill', 'Mill farm'],
+];
+export const craftName = (kind: number, level: number) => craftTiers[kind]?.[level - 1] ?? crafts[kind];
+export const villageKinds = [0, 1, 2, 3, STOCKHOUSE];
+export const waveCount = (n: number) => n === 1 ? '1 wave' : n + ' waves';
 export const costs = [
   [25, 0],
   [20, 5],
   [15, 5],
   [25, 12],
   [5, 2],
-  [24, 30],
-  [12, 8],
+  [40, 20],
 ];
-export const research = ['Sawmills', 'Masonry', 'Orchards', 'Runecraft', 'Navigation', 'Guilds'];
-export const benefits = [
-  'Double timber from camps',
-  'Gates gain 50% health',
-  'Double farm harvests',
-  'Unlock a second frost spell per wave',
-  'Voyages take one fewer wave',
-  'Earn 5 gold per villager each wave',
-];
-export const ports = [
-  { name: 'Oakwood', cost: 50, pay: 0, reward: '120 gold', time: 2 },
-  { name: 'Stonehaven', cost: 90, pay: 3, reward: '80 stone', time: 3 },
-  { name: 'Sapphire Isles', cost: 60, pay: 2, reward: '10% tower power', time: 4 },
-  { name: 'Northport', cost: 60, pay: 1, reward: '2 settlers with beds', time: 3 },
-  { name: 'Sunken temple', cost: 200, pay: 3, reward: '25 keep health and 5% range', time: 6 },
-];
-export const champions = [
-  'Ash King',
-  'Frost Shepherd',
-  'Tidecaller',
-  'Grove Giant',
-  'Golden Drake',
-  'Thunder Herald',
-  'Moon Warden',
-  'Rift Walker',
-  'Fallen King',
-  'Emperor of the Four Roads',
-];
-export const traits = [
-  'Armoured escort',
-  'Resists freezing',
-  'Summons runners',
-  'Regenerates health',
-  'Swift advance',
-  'Surges every six seconds',
-  'Two champions',
-  'Summons swarms',
-  'Double gate pressure',
-  'All four roads',
-];
-export function invasion(w: number): Group[] {
-  const chapter = Math.floor((w - 1) / 10),
-    pattern = w % 5;
-  const groups: Group[] = [
-    ['grunt', 20 + chapter * 2, 0.76, 0],
-    ['runner', pattern === 2 ? 36 : 10 + chapter, 0.58, 6],
-    ['brute', pattern === 4 ? 12 + chapter : 4 + chapter, 2, 3],
-  ];
-  if (pattern === 3 || pattern === 1 || !pattern) groups.push(['swarm', 35 + chapter * 4, 0.26, 9]);
-  if (w % 10 === 0) groups.push(['boss', w === 100 ? 4 : w === 70 ? 2 : 1, 3, 4]);
-  if (w % 10 === 5) groups.push(['brute', 10 + chapter, 1.15, 6], ['runner', 26 + chapter * 2, 0.29, 12]);
-  if (w === 10 || w === 20) groups.push(['brute', 4, 2, 4]);
-  if (w === 30 || w === 80) groups.push([w === 30 ? 'runner' : 'swarm', 32, 0.36, 16]);
-  return groups;
-}
+export const dismantleRefund = (kind: number) => costs[kind].map(n => Math.floor(n / 2));
 export interface Structure {
   site: number;
   kind: number;
   workers: number;
   level: number;
+  /** This section belongs to a built stretch of the outer wall. */
+  outer?: boolean;
+  /** All woodcutters at this yard share a single tree. */
+  logging?: { tree: number; elapsed: number; plantedAge?: number };
+  /** Where this wave's logs were cut, even if the crew has since switched trees. */
+  lastCut?: number;
 }
-export const discoveries = ['Ancient shrine', 'Granite ruins', 'Orchard', 'Abandoned mill', 'Lost village', 'Star chamber'];
-export const treasures = ['+10% power', '+120 stone', '+120 food', '+150 timber', '+2 settlers & beds', '+8% range'];
 export const choices = [
-  ['A travelling mason', 'Reinforce every gate', 'Collect 85 stone'],
+  ['A travelling mason', '+15% gate health', 'Collect 85 stone'],
   ['Harvest festival', 'Invite two settlers', 'Store 120 food'],
-  ['A crystal seam', 'Study the crystals for 8% more power', 'Sell for 240 gold'],
+  ['A crystal seam', 'Boost tower power by 8%', 'Sell for 240 gold'],
 ];
 
 export function nearResource(i: number, kind: number) {
@@ -97,10 +58,11 @@ export function nearResource(i: number, kind: number) {
       }
   return null;
 }
-// Links are counted in plots (including diagonal neighbours), in the same
-// square grid as placement. Roads and defensive structures do not settle land.
-export const REACH = 5;
-export const CLAIM = 2;
+// Delivery distance affects output only. Diagonal neighbours count as one tile.
+export const FULL_YIELD_RADIUS = 5;
+export const LOSS_PER_TILE = 5;
+export const MIN_YIELD = 50;
+const deliveryPercent = (tiles: number) => Math.max(MIN_YIELD, 100 - Math.max(0, tiles - FULL_YIELD_RADIUS) * LOSS_PER_TILE);
 export const plotDistance = (a: number, b: number) => {
   const p = SITES[a],
     q = SITES[b];
@@ -108,45 +70,60 @@ export const plotDistance = (a: number, b: number) => {
 };
 export const fromTown = (i: number) => distance(SITES[i].x, SITES[i].z) / TILE;
 
+// Deposits and slopes are fixed. Cache only their search order, never the
+// occupancy of a tile, so previews react immediately to building and felling.
+type Source = { site: number; supply: SupplyId | null; score: number };
+const sourceCache = new Map<number, { trees: Source[]; stone: Source[] }>();
+function sources(site: number) {
+  const cached = sourceCache.get(site);
+  if (cached) return cached;
+  const { x, z } = SITES[site];
+  const trees: Source[] = [], stone: Source[] = [];
+  for (let i = -LOGGING_RADIUS; i <= LOGGING_RADIUS; i++) for (let j = -LOGGING_RADIUS; j <= LOGGING_RADIUS; j++) {
+    const u = x + i * TILE, v = z + j * TILE;
+    const candidate = siteAt(u, v);
+    if (candidate === null || candidate === site) continue;
+    const supply = supplyAt(candidate);
+    if (supply !== null && supplies[supply].kind === 1) {
+      stone.push({ site: candidate, supply, score: i * i + j * j });
+    } else if (distance(u, v) > 6 && deposit(u, v) === 'wood') {
+      const score = Math.hypot(i, j) + .6 * Math.abs(hill(x, z) - hill(u, v));
+      trees.push({ site: candidate, supply, score });
+    }
+  }
+  trees.sort((a, b) => Number(a.supply === null) - Number(b.supply === null) || a.score - b.score);
+  stone.sort((a, b) => a.score - b.score);
+  const result = { trees, stone };
+  sourceCache.set(site, result);
+  return result;
+}
+
 export class Realm {
   stock = [150, 80, 60];
+  supplies = Array<number>(supplies.length).fill(0);
   tier = 1;
   population = 6;
   extraBeds = 0;
   buildings: Structure[] = [];
-  gates = [false, false, false, false];
-  tech: number[] = [];
-  study = -1;
-  studyLeft = 0;
-  trip = -1;
-  tripLeft = 0;
+  stumps: { site: number; age: number }[] = [];
+  gates = [true, true, true, true];
   event = -1;
-  finds: number[] = [];
-  scouted: number[] = [];
   charges = 1;
-  story = 'Choose a building or place towers on open land.';
+  lastHarvest: number[] = [];
   revision = 0;
   readonly local = ratings(centerX, centerZ);
   constructor() {
-    if (expedition === 'settlers') {
-      this.population += 3;
-      this.extraBeds += 3;
-      this.stock[2] += 50;
+    // Use normal structures so towers, dismantling and moving a gate work
+    // exactly as they do on a wall built by the player.
+    for (const plots of lanePlots) {
+      for (const site of plots.get(RING)!.wings)
+        this.buildings.push({ site, kind: 7, workers: 0, level: 1 });
     }
-    if (expedition === 'builders') {
-      this.stock[0] += 100;
-      this.stock[1] += 60;
-    }
-    if (expedition === 'royal') this.tier = 2;
-    if (expedition === 'scholars') {
-      this.tech.push(3);
-      this.charges = 2;
-    }
-    const plots = SITES.map((s, i) => ({ i, s })).filter(({ s }) => distance(s.x, s.z) > 24);
-    for (let n = 0; n < discoveries.length; n++) {
-      const valid = plots.filter(({ s }) => this.finds.every((i) => Math.hypot(s.x - SITES[i].x, s.z - SITES[i].z) > 18));
-      if (valid.length) this.finds.push(valid[Math.floor(noise(n, 1, 72) * valid.length)].i);
-    }
+    SITES.forEach(({ x, z }, site) => {
+      if (distance(x, z) === RING && !this.reserved(site))
+        this.buildings.push({ site, kind: 4, workers: 0, level: 1 });
+    });
+    this.refreshWalls();
   }
   get beds() {
     return 8 + this.extraBeds + this.buildings.reduce((s, b) => s + (b.kind === 3 ? 4 * b.level : 0), 0);
@@ -158,35 +135,7 @@ export class Realm {
     return this.buildings.find((b) => b.site === i);
   }
   reserved(i: number) {
-    return !!this.at(i) || this.finds.includes(i) || streamAt(SITES[i].x, SITES[i].z);
-  }
-  reach(i: number) {
-    let d = fromTown(i);
-    for (const b of this.buildings) if (b.kind < 4) d = Math.min(d, plotDistance(i, b.site));
-    for (const site of this.scouted) d = Math.min(d, plotDistance(i, site));
-    return d;
-  }
-  // Name the next landmark as the player approaches it, then restore it
-  // by actually founding a household or workshop in its neighbourhood.
-  discoveryAt(i: number) {
-    return this.finds.findIndex((site) => !this.scouted.includes(site) && plotDistance(i, site) <= CLAIM);
-  }
-  nextPlot(g: Sim, target: number) {
-    let best = -1,
-      score = Infinity;
-    for (let i = 0; i < SITES.length; i++) {
-      const d = plotDistance(i, target);
-      if (d > score || this.reserved(i) || g.towerAt(i)) continue;
-      const reach = this.reach(i);
-      if (reach > REACH) continue;
-      const value =
-        Math.max(CLAIM, d) + reach * 0.08 + Math.hypot(SITES[i].x - SITES[target].x, SITES[i].z - SITES[target].z) * 0.002;
-      if (value < score) {
-        score = value;
-        best = i;
-      }
-    }
-    return best;
+    return !!this.at(i) || streamAt(SITES[i].x, SITES[i].z);
   }
   yieldBonus(i: number, kind: number) {
     if (kind > 2) return 0;
@@ -194,7 +143,7 @@ export class Realm {
     // A second district pays for reaching a fresh resource, not for
     // putting a row of the same workshop beside one patch.
     if (!local) return 0;
-    if (fromTown(i) <= REACH) return 0.5;
+    if (fromTown(i) <= FULL_YIELD_RADIUS) return 0.5;
     for (const b of this.buildings) {
       if (b.site === i) break;
       if (b.kind === kind && plotDistance(i, b.site) <= 2) return 0.5;
@@ -208,36 +157,145 @@ export class Realm {
     this.stock[2] -= food;
     return true;
   }
-  output(b: Structure) {
+  baseOutput(b: Structure) {
     if (b.kind > 2) return 0;
     const bonus = 1 + this.yieldBonus(b.site, b.kind);
-    const tech = (b.kind === 0 || b.kind === 2) && this.tech.includes(b.kind) ? 2 : 1;
-    return Math.round([8, 5, 7][b.kind] * b.workers * b.level * resources * bonus * tech);
+    return Math.round([8, 5, 7][b.kind] * b.workers * b.level * bonus);
+  }
+  // Apply the distance loss once per workshop, after bonuses and staffing.
+  output(b: Structure) {
+    if (b.logging?.plantedAge !== undefined) return 0;
+    const base = this.baseOutput(b);
+    return base ? Math.max(1, Math.round(base * this.delivery(b.site).percent / 100)) : 0;
+  }
+  delivery(site: number) {
+    let tiles = fromTown(site);
+    let destination: number | null = null;
+    for (const b of this.buildings) {
+      if (b.kind !== STOCKHOUSE) continue;
+      const d = plotDistance(site, b.site);
+      if (d < tiles) {
+        tiles = d;
+        destination = b.site;
+      }
+    }
+    return { destination, percent: deliveryPercent(tiles) };
+  }
+  stockhouseBenefit(site: number) {
+    const workshops = this.buildings.filter(b => b.kind < 3);
+    if (!workshops.length) return 'Full yield within ' + FULL_YIELD_RADIUS + ' tiles';
+    const count = workshops.filter(b => {
+      const percent = deliveryPercent(plotDistance(b.site, site));
+      return percent > this.delivery(b.site).percent;
+    }).length;
+    return count ? 'Higher yield for ' + count + (count === 1 ? ' workshop' : ' workshops') : 'No yield gain here';
+  }
+  servedBy(site: number) {
+    const count = this.buildings.filter(b => b.kind < 3 && this.delivery(b.site).destination === site).length;
+    return count + (count === 1 ? ' workshop' : ' workshops');
+  }
+  private occupiedPlots(sim: Sim) {
+    return new Set([...this.buildings.map(b => b.site), ...sim.towers.map(t => t.spot)]);
+  }
+  private takenTrees(occupied: Set<number>) {
+    const taken = new Set([...occupied, ...this.stumps.map(s => s.site)]);
+    for (const {logging} of this.buildings) {
+      if (logging) taken.add(logging.tree);
+    }
+    return taken;
+  }
+  pineHint(sim: Sim, site: number) {
+    const taken = this.reservedTrees(sim, site);
+    const count = sources(site).trees.filter(tree => !taken.has(tree.site)).length;
+    const label = count ? count + (count === 1 ? ' tree' : ' trees') : 'No free trees · Wait ' + waveCount(this.treeWait(site, 0));
+    return { count, label };
+  }
+  treeWait(site: number, plantedAge: number) {
+    let oldest = plantedAge;
+    for (const stump of this.stumps) {
+      if (stump.site !== site && plotDistance(site, stump.site) <= LOGGING_RADIUS) oldest = Math.max(oldest, stump.age);
+    }
+    return REGROW_WAVES - oldest;
+  }
+  // Crews keep their target. When a grove is depleted, a yard sapling takes
+  // the usual time to grow, but a nearby pine can mature sooner.
+  assignTrees(sim: Sim) {
+    this.reservedTrees(sim);
+  }
+  // A new yard can displace an existing crew by covering its pine. Reserve
+  // that crew's next tree first, using the same order in previews and builds.
+  private reservedTrees(sim: Sim, preview?: number) {
+    const occupied = this.occupiedPlots(sim);
+    if (preview !== undefined) occupied.add(preview);
+    // A movable tower can cover a stump, but must not reset its regrowth timer.
+    else this.stumps = this.stumps.filter(s => !this.at(s.site));
+    const taken = this.takenTrees(occupied);
+    for (const b of this.buildings) {
+      if (b.kind !== 0) continue;
+      const job = b.logging;
+      if (job && job.plantedAge === undefined && (!occupied.has(job.tree) || job.tree === b.site)) continue;
+      if (!b.workers && !job) continue;
+      const tree = sources(b.site).trees.find(t => !taken.has(t.site))?.site;
+      if (tree !== undefined) taken.add(tree);
+      if (preview !== undefined) continue;
+      if (tree === undefined && job?.plantedAge !== undefined) continue;
+      b.logging = { tree: tree ?? b.site, elapsed: job?.elapsed ?? 0 };
+      if (tree === undefined) b.logging.plantedAge = 0;
+    }
+    return taken;
+  }
+  private quarrySupply(g: Sim, site: number) {
+    return sources(site).stone.find(s => !this.at(s.site) && !g.towerAt(s.site))?.supply ?? null;
+  }
+  supplyPreview(g: Sim, site: number, kind: number): SupplyId | null {
+    if (kind === 1) return this.quarrySupply(g, site);
+    if (kind !== 0) return null;
+    const trees = sources(site).trees;
+    if (trees[0]?.supply == null) return null;
+    const taken = this.reservedTrees(g, site);
+    return trees.find(t => !taken.has(t.site))?.supply ?? null;
+  }
+  supplyFor(g: Sim, b: Structure): SupplyId | null {
+    if (b.kind === 1) return this.quarrySupply(g, b.site);
+    const job = b.logging;
+    if (b.kind !== 0 || !job || job.tree === b.site || job.plantedAge !== undefined) return null;
+    return supplyAt(job.tree);
+  }
+  supplyIncome(g: Sim) {
+    const yields = Array<number>(supplies.length).fill(0);
+    for (const b of this.buildings) {
+      if (!b.workers || b.kind > 1) continue;
+      const id = this.supplyFor(g, b);
+      if (id !== null) yields[id] += b.workers;
+    }
+    return yields;
   }
   income() {
-    const yields = [0, 1, 2].map((i) => Math.round((3 + this.local[i]) * resources));
-    for (const b of this.buildings) if (b.kind < 3) yields[b.kind] += this.output(b);
+    const yields = this.local.map((n) => 3 + n);
+    for (const b of this.buildings) {
+      if (b.kind >= 3 || !b.workers) continue;
+      yields[b.kind] += this.output(b);
+    }
     return yields;
   }
   placement(sim: Sim, kind: number, sites: number[]) {
+    if (!costs[kind]) return 'Choose a building.';
     if (!sites.length || sites.some((i) => !SITES[i] || this.reserved(i) || sim.towerAt(i))) return 'Choose clear ground.';
-    if (kind < 4 && sites.some((i) => this.reach(i) > REACH))
-      return 'Build within 5 tiles of your keep, village or restored landmark.';
-    if (kind === 6 && sites.some((i) => distToRoad(SITES[i].x, SITES[i].z) > 3)) return 'Place a rune beside a road.';
     const [wood, stone] = costs[kind];
     return this.stock[0] < wood * sites.length || this.stock[1] < stone * sites.length ? 'Not enough timber or stone.' : '';
   }
   remove(g: Sim, site: number) {
     const b = this.at(site);
-    if (g.phase !== 'build' || !b || b.kind === 7 || g.towerAt(site)) return 'Choose a workshop, rune or empty wall.';
+    if (g.phase !== 'build' || !b || b.kind === 7 || g.towerAt(site)) return 'Choose a village building or empty wall.';
     if (b.kind === 3 && this.beds - 4 * b.level < this.population) return 'Build more housing first.';
     const s = SITES[site];
     s.kind = 'ground';
     s.side = -1;
     s.out = Math.atan2(s.x - centerX, s.z - centerZ);
     this.buildings.splice(this.buildings.indexOf(b), 1);
-    costs[b.kind].forEach((n, i) => (this.stock[i] += Math.floor(n / 2)));
+    dismantleRefund(b.kind).forEach((n, i) => (this.stock[i] += n));
     this.refreshWalls();
+    this.assignTrees(g);
     this.revision++;
     return '';
   }
@@ -250,29 +308,69 @@ export class Realm {
     if (!this.pay(wood * unique.length, stone * unique.length)) return 'Not enough timber or stone.';
     for (const site of unique)
       this.buildings.push({ kind, site, workers: kind < 3 && this.available > 0 ? 1 : 0, level: 1 });
-    if (kind < 4)
-      for (const site of unique) {
-        const n = this.discoveryAt(site);
-        if (n >= 0) this.explore(sim, this.finds[n]);
-      }
     this.refreshWalls();
+    this.assignTrees(sim);
     this.revision++;
     return '';
   }
   refreshWalls() {
+    // A restored run may have dismantled some of its original ramparts.
+    for (const s of SITES) {
+      if (s.kind === 'ground') continue;
+      s.kind = 'ground';
+      s.side = -1;
+      s.out = Math.atan2(s.x - centerX, s.z - centerZ);
+    }
     for (const b of this.buildings) {
       if (b.kind !== 4) continue;
       const s = SITES[b.site];
       const neighbors = directions.map(([x, z]) =>
         this.buildings.some((t) => t.kind === 4 && SITES[t.site].x === s.x + x * TILE && SITES[t.site].z === s.z + z * TILE),
       );
-      const vertical = neighbors[0] || neighbors[2],
-        horizontal = neighbors[1] || neighbors[3];
-      const side = Math.abs(s.x - centerX) > Math.abs(s.z - centerZ) ? (s.x > centerX ? 1 : 3) : s.z > centerZ ? 2 : 0;
+      const rim = b.outer;
+      const vertical = rim ? Math.abs(s.x) === OUTER : neighbors[0] || neighbors[2],
+        horizontal = rim ? Math.abs(s.z) === OUTER : neighbors[1] || neighbors[3];
+      // Share the four corner bonuses evenly across the starting gates.
+      const dx = s.x - centerX, dz = s.z - centerZ;
+      const lateral = Math.abs(dx) > Math.abs(dz) || (Math.abs(dx) === Math.abs(dz) && dx * dz < 0);
+      const side = lateral ? (dx > 0 ? 1 : 3) : dz > 0 ? 2 : 0;
       s.kind = vertical && horizontal ? 'corner' : 'wall';
       s.side = side;
       s.out = vertical ? Math.PI / 2 : horizontal ? 0 : ((side % 2) * Math.PI) / 2;
     }
+  }
+  outerPlan(sim: Sim, lane: number) {
+    const { plot, sites } = outerSides[lane];
+    const gate = sim.outerGate(lane);
+    const missing = sites.filter(i => this.at(i)?.kind !== 4);
+    const blocked = [...missing, ...(gate ? [] : plot.wings)].filter(i => this.reserved(i) || sim.towerAt(i));
+    const cost = costs[4].map((n, i) => missing.length * n + (gate ? 0 : gateCost[i]));
+    const complete = !!gate && !missing.length;
+    const error = sim.phase !== 'build' ? 'Build between waves.'
+      : complete ? 'This wall is complete.'
+      : !gate && sim.squadAt(plot.index) ? 'Dismiss the squad on the gate tile first.'
+      : sim.gates[lane].d < plot.d + 2 * TILE ? 'Move the inner gate closer to the keep.'
+      : blocked.length ? 'Clear ' + blocked.length + (blocked.length === 1 ? ' marked plot.' : ' marked plots.')
+      : cost.some((n, i) => this.stock[i] < n) ? 'Not enough timber or stone.' : '';
+    return { plot, missing, blocked, cost, complete, error };
+  }
+  buildOuter(sim: Sim, lane: number) {
+    const { plot, missing, cost, error } = this.outerPlan(sim, lane);
+    if (error) return error;
+    if (!this.pay(cost[0], cost[1])) return 'Not enough timber or stone.';
+    if (!sim.outerGate(lane)) {
+      sim.gates.push({
+        lane, outer: true, x: plot.x, z: plot.z, d: plot.d, level: 1, damage: 0, broken: false,
+        fitting: null, dropped: false, oil: 0, shake: 0,
+      });
+      for (const site of plot.wings) this.buildings.push({ site, kind: 7, workers: 0, level: 1 });
+    }
+    for (const site of missing) this.buildings.push({ site, kind: 4, workers: 0, level: 1 });
+    for (const site of outerSides[lane].sites) this.at(site)!.outer = true;
+    this.refreshWalls();
+    this.assignTrees(sim);
+    this.revision++;
+    return '';
   }
   gateSlots(lane: number, offset: number) {
     return lanePlots[lane]?.get(offset)?.wings ?? [];
@@ -296,8 +394,10 @@ export class Realm {
     if (sim.phase !== 'build') return 'Place gates between waves.';
     const plot = lanePlots[lane]?.get(offset);
     if (!plot) return 'Choose a road tile clear of the keep and portal.';
+    if (sim.squadAt(plot.index)) return 'A squad holds this tile. Choose another.';
     if (this.gates[lane] !== moving) return moving ? 'Build this gate first.' : 'Only one gate per road.';
     const g = sim.gates[lane];
+    if (sim.outerGate(lane) && offset > OUTER - 2 * TILE) return 'Keep two tiles between the gates.';
     if (moving && g.d === plot.d) return 'Choose a different tile on this road.';
     const sites = this.gateWings(sim, plot);
     if (moving) {
@@ -314,6 +414,7 @@ export class Realm {
     g.compact = !sites.length;
     this.gates[lane] = true;
     for (const site of sites) this.buildings.push({ site, kind: 7, workers: 0, level: 1 });
+    this.assignTrees(sim);
     this.revision++;
     return '';
   }
@@ -329,43 +430,9 @@ export class Realm {
     this.revision++;
     return true;
   }
-  duration(i: number) {
-    return Math.max(
-      1,
-      ports[i].time - Number(this.tech.includes(4)) - Number(expedition === 'merchants') - Number(this.local[3] >= 4),
-    );
-  }
-  dispatch(g: Sim, i: number) {
-    const t = ports[i];
-    if (this.trip !== -1 || !t || (t.pay === 3 ? g.gold : this.stock[t.pay]) < t.cost) return false;
-    if (t.pay === 3) g.gold -= t.cost;
-    else this.stock[t.pay] -= t.cost;
-    this.trip = i;
-    this.tripLeft = this.duration(i);
-    return true;
-  }
   recruit(n: number) {
     this.extraBeds += n;
     this.population += n;
-  }
-  explore(g: Sim, i: number) {
-    if (
-      g.phase !== 'build' ||
-      !this.finds.includes(i) ||
-      this.scouted.includes(i) ||
-      !this.buildings.some((b) => b.kind < 4 && plotDistance(i, b.site) <= CLAIM)
-    )
-      return false;
-    this.scouted.push(i);
-    const n = this.finds.indexOf(i);
-    if (n === 0) g.mods.dmgAll += 0.1;
-    if (n === 1) this.stock[1] += 120;
-    if (n === 2) this.stock[2] += 120;
-    if (n === 3) this.stock[0] += 150;
-    if (n === 4) this.recruit(2);
-    if (n === 5) for (const id of Object.keys(g.mods.range) as (keyof typeof g.mods.range)[]) g.mods.range[id] += 0.08;
-    this.revision++;
-    return true;
   }
   choose(g: Sim, second: boolean) {
     if (this.event === 0) {
@@ -383,33 +450,32 @@ export class Realm {
     this.event = -1;
   }
   harvest(g: Sim) {
+    this.assignTrees(g);
     const yields = this.income();
-    yields.forEach((n, i) => (this.stock[i] += n));
-    const news = ['Harvest +' + yields.join(' / ')];
-    if (this.tech.includes(5)) g.gold += this.population * 5;
-    if (this.study >= 0 && --this.studyLeft === 0) {
-      this.tech.push(this.study);
-      news.push(research[this.study] + ' complete');
-      if (this.study === 1) g.mods.gateHp += 0.5;
-      this.study = -1;
-    }
-    if (this.trip >= 0 && --this.tripLeft === 0) {
-      const i = this.trip;
-      if (i === 0) g.gold += 120;
-      if (i === 1) this.stock[1] += 80;
-      if (i === 2) g.mods.dmgAll += 0.1;
-      if (i === 3) this.recruit(2);
-      if (i === 4) {
-        g.hp += 25;
-        g.maxHp += 25;
-        for (const id of Object.keys(g.mods.range) as (keyof typeof g.mods.range)[]) g.mods.range[id] += 0.05;
+    // Count the active tree before the final cut switches the crew's job.
+    this.supplyIncome(g).forEach((n, i) => (this.supplies[i] += n));
+    this.stumps = this.stumps.filter(s => ++s.age < REGROW_WAVES);
+    for (const b of this.buildings) {
+      if (b.kind !== 0) continue;
+      delete b.lastCut;
+      const job = b.logging;
+      if (!job) continue;
+      if (job.plantedAge !== undefined) {
+        if (++job.plantedAge >= REGROW_WAVES) delete job.plantedAge;
+        continue;
       }
-      this.trip = -1;
-      news.push(ports[i].name + ' returned with ' + ports[i].reward);
+      if (!b.workers) continue;
+      b.lastCut = job.tree;
+      if (++job.elapsed >= CUT_WAVES) {
+        if (job.tree !== b.site) this.stumps.push({ site: job.tree, age: 0 });
+        delete b.logging;
+      }
     }
+    this.assignTrees(g);
+    yields.forEach((n, i) => (this.stock[i] += n));
     if (g.wave % 5 === 3 && this.event < 0) this.event = Math.floor(g.wave / 5) % 3;
-    this.charges = this.tech.includes(3) ? 2 : 1;
-    this.story = news.join(' · ');
+    this.charges = 1;
+    this.lastHarvest = yields;
     this.revision++;
   }
 }

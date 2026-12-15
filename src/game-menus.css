@@ -1,0 +1,7 @@
+/* Shared interactions for the parchment rows in Kingdom and tower menus. */
+#ledger .menu-action {border-radius:6px;font:400 16px var(--display)}
+#pop .material-bill button:hover,#ledger .material-pair button:hover,#ledger button.menu-row:hover:enabled {
+  background:#fff4d2;border-color:#b77936;
+}
+#pop.tower-menu button:enabled:active,#council button:enabled:active {translate:0 2px;box-shadow:none}
+#ledger button.menu-row:enabled:active .menu-action {box-shadow:none}

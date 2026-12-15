@@ -1,7 +1,9 @@
-import { campaign, seedNumber } from './world.ts';
+import { weatherStone } from './climate.ts';
+import { campaign, scenerySeed } from './world.ts';
 import * as THREE from 'three';
 import { Kit, cyl } from './kit.ts';
 import { width, height, lowland } from './relief.ts';
+import { coastalRings } from './rim.ts';
 import { LANES, mulberry32 } from './map.ts';
 import { winter } from './season.ts';
 
@@ -10,8 +12,8 @@ export const shoreHeight = height;
 
 // Connect concentric, irregular contours to make a continuous grassy lip,
 // a fractured cliff face and a low sand shelf. No change to buildable land.
-export function island() {
-  const rand = mulberry32(campaign?seedNumber:212),
+export function island(meadow: THREE.Texture) {
+  const rand = mulberry32(campaign?scenerySeed:212),
     group = new THREE.Group();
   const pos: number[] = [],
     colors: number[] = [];
@@ -22,8 +24,9 @@ export function island() {
     color.setHex(col).multiplyScalar(0.92 + rand() * 0.13);
     for (let i = 0; i < 3; i++) colors.push(color.r, color.g, color.b);
   }
+  const grass: number[] = [], uv: number[] = [];
   const rings: P[][] = [];
-  for (let side = 0; side < 4; side++) {
+  if (!campaign) for (let side = 0; side < 4; side++) {
     const [ex, ez] = LANES[side].pts[0];
     const sx = shoreWidth / 2,
       sz = shoreHeight / 2;
@@ -42,11 +45,8 @@ export function island() {
         v = z + (bz - z) * t;
       const near = Math.hypot(u - ex, v - ez);
       const outlet = side % 2 === 1 && Math.abs(v) <= 1.51;
-      const landing = side % 2 === 0 && Math.abs(u - 23 * Math.sign(v)) < 5;
       const depth = outlet
         ? 3.55
-        : landing
-        ? 4.4
         : 1.7 * (1 + Math.sin(u * 0.18 - v * 0.24)) +
           2.9 +
           rand() * 1.4 +
@@ -74,6 +74,7 @@ export function island() {
       ]);
     }
   }
+  if (campaign) rings.push(...coastalRings());
   const top = winter ? 0xe4eff9 : 0xcadd65;
   const palette = [top, top, 0x9d92a4, 0xbab1b1, 0xbdaaaf, 0xffe2b3, 0xffefca, 0xdafffa];
   const shore = new Kit();
@@ -91,6 +92,14 @@ export function island() {
     }
     const next = rings[(i + 1) % rings.length];
     for (let j = 0; j < palette.length; j++) {
+      if (campaign && j === 0) {
+        // Carry the meadow texture over the lip without a tile-shaped seam.
+        for (const [x,y,z] of [points[0],next[0],points[1],points[1],next[0],next[1]]) {
+          grass.push(x,y,z);
+          uv.push(.5 + x/width,.5 - z/height);
+        }
+        continue;
+      }
       const c = j === 3 && rand() < 0.44 ? top : palette[j];
       tri(points[j], points[j + 1], next[j], c);
       tri(points[j + 1], next[j + 1], next[j], c);
@@ -107,7 +116,17 @@ export function island() {
   land.receiveShadow = land.castShadow = true;
   const stone = new THREE.Mesh(shore.joined(), land.material);
   stone.receiveShadow = stone.castShadow = true;
+  if (campaign) [land.geometry, stone.geometry].forEach(weatherStone);
   group.add(land, stone);
+  if (grass.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(grass,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.computeVertexNormals();
+    const fringe = new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:meadow,side:THREE.DoubleSide}));
+    fringe.receiveShadow = true;
+    group.add(fringe);
+  }
   group.position.y = lowland;
   return group;
 }

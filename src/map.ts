@@ -1,13 +1,14 @@
-import {campaign, survey, founded, kx,kz, cols,rows, routes, directions,distance, wet} from './world.ts';
-// The map is a grid of square tiles. Four roads run along it into the chosen keep.
-// Classic uses the original roads and a fixed central ring of walls.
+import { campaign, directions, distance, wet } from './world.ts';
+import { outerRadius, valleyCols, valleyLand, valleyRock, valleyRoads, valleyRows } from './valley.ts';
 // Units are world units. x runs west to east, z runs north to south.
 
 /** Size of one tile. Roads and the wall are exactly one tile wide. */
 export const TILE = 3;
+/** Minimum tower distance from a portal, measured in tiles. */
+export const PORTAL_CLEARANCE = 4;
 /** Map size in tiles. Odd numbers, so the keep sits on the middle tile. */
-const COLS = campaign?cols:49;
-const ROWS = campaign?rows:29;
+const COLS = campaign ? valleyCols : 49;
+const ROWS = campaign ? valleyRows : 29;
 export const MAP_W = COLS * TILE;
 export const MAP_H = ROWS * TILE;
 // The springs, their rocky banks and the four coastal ridges are scenery.
@@ -18,7 +19,8 @@ export const KEEP_RADIUS = 3;
 /** Height of the walkway on the wall. Towers on the wall stand on this. */
 export const WALL_H = 2;
 /** Distance from the keep to the middle of the inner wall. */
-export const RING = 4 * TILE;
+export const RING = (campaign ? 5 : 4) * TILE;
+export const OUTER = outerRadius * TILE;
 
 export type Pt = readonly [number, number];
 
@@ -43,8 +45,8 @@ const west: Pt[] = [[-MAP_W / 2, -12], [-36, -12], [-36, 9], [-21, 9], [-21, 0],
 const north: Pt[] = [[27, -MAP_H / 2], [27, -36], [12, -36], [12, -27], [-12, -27], [-12, -21], [0, -21], [0, 0]];
 const mirror = (pts: Pt[]): Pt[] => pts.map(([x, z]) => [-x, -z] as const);
 
-export const centerX=founded?kx:0, centerZ=founded?kz:0;
-export const LANES: Lane[] = campaign ? routes(centerX,centerZ).map((pts,i)=>lane(['North','East','South','West'][i],pts)) : [
+export const centerX = 0, centerZ = 0;
+export const LANES: Lane[] = campaign ? valleyRoads.map((pts,i)=>lane(['North','East','South','West'][i],pts)) : [
   lane('North', north),
   lane('East', mirror(west)),
   lane('South', mirror(north)),
@@ -65,6 +67,7 @@ export function spanAt(x:number,z:number){
 export interface Site {
   x: number;
   z: number;
+  readonly nearPortal: boolean;
   kind: 'ground' | 'corner' | 'wall';
   /** For wall tiles: the road whose gate is on this side. Otherwise -1. */
   side: number;
@@ -89,22 +92,23 @@ export function distToRoad(x: number, z: number): number {
 
 function siteFor(x: number, z: number): Site | null {
   const ax = Math.abs(x), az = Math.abs(z);
+  const portalDistance = Math.min(...LANES.map(({pts}) => Math.hypot(x - pts[0][0], z - pts[0][1])));
+  const nearPortal = portalDistance < PORTAL_CLEARANCE * TILE;
   if (!campaign && Math.max(ax, az) === RING) {
-    if (ax === az) return { x, z, kind: 'corner', side: -1, out: Math.atan2(x, z) };
+    if (ax === az) return { x, z, nearPortal, kind: 'corner', side: -1, out: Math.atan2(x, z) };
     const side = az === RING ? (z < 0 ? 0 : 2) : x > 0 ? 1 : 3;
     // A gatehouse takes up three tiles.
     if (Math.min(ax, az) <= TILE) return null;
-    return { x, z, kind: 'wall', side, out: Math.atan2(GATES[side][0], GATES[side][1]) };
+    return { x, z, nearPortal, kind: 'wall', side, out: Math.atan2(GATES[side][0], GATES[side][1]) };
   }
-  if (!survey && distance(x,z) <= TILE) return null; // the keep
-  if (!survey && distToRoad(x, z) < TILE) return null;
-  // Keep historical site numbers stable for saves made when the inner streams
-  // were filled. These slots can support existing buildings and bridge pylons.
-  if (streamAt(x,z) && (survey || distance(x,z)>22)) return null;
+  if (distance(x,z) <= TILE) return null; // the keep
+  if (distToRoad(x, z) < TILE) return null;
+  if (streamAt(x,z)) return null;
+  if (campaign && (!valleyLand(x / TILE, z / TILE) || valleyRock(x / TILE, z / TILE))) return null;
   if (ax >= springX - TILE && az <= TILE) return null;
-  if (ax >= springX - TILE && az >= 18 && az <= 30) return null;
-  if (LANES.some(({pts}) => Math.hypot(x - pts[0][0], z - pts[0][1]) < 5)) return null;
-  return { x, z, kind: 'ground', side: -1, out: Math.atan2(x-centerX, z-centerZ) };
+  if (!campaign && ax >= springX - TILE && az >= 18 && az <= 30) return null;
+  if (portalDistance < 5) return null; // The gateway itself occupies this ground.
+  return { x, z, nearPortal, kind: 'ground', side: -1, out: Math.atan2(x-centerX, z-centerZ) };
 }
 
 /** Every tile you can build on. */

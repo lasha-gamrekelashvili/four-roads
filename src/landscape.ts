@@ -1,4 +1,5 @@
-import {campaign,survey} from './world.ts';
+import { climate, paintClimates } from './climate.ts';
+import {campaign} from './world.ts';
 import { groundY, lowland } from './relief.ts';
 import terrainUrl from './assets/highlands.webp';
 import { winter } from './season.ts';
@@ -25,39 +26,69 @@ export function meadow() {
   const rand = mulberry32(135);
   c.scale(16, 16);
   c.translate(w / 2, h / 2);
-  c.fillStyle = winter ? '#c3d7eb' : '#c6d969';
+  c.fillStyle = winter ? '#c3d7eb' : campaign ? '#b8d66b' : '#c6d969';
   c.fillRect(-w / 2, -h / 2, w, h);
-  for (const size of [5, 1.4, 0.32, 0.09]) {
-    for (let i = 0; i < 4500 / size; i++) {
-      const x = (rand() - 0.5) * w, z = (rand() - 0.5) * h;
-      c.fillStyle = winter ? (rand() < 0.5 ? '#729ac414' : '#ffffff5a') : (rand() < 0.5 ? '#214f481d' : '#ffdf631d');
-      c.beginPath();
-      c.ellipse(x, z, size * rand(), size * 0.55, rand() * 3, 0, 2 * Math.PI);
-      c.fill();
+  if (campaign) {
+    // Follow the hillsides and water with broad sweeps of cool clover and warm hay.
+    for (const [x,z,rx,rz,color] of [
+      [-41,-11,45,29,'#329975'], [16,-3,32,21,'#e4dc77'], [20,37,29,32,'#edba55'],
+      [46,-25,24,50,'#9bc95e'], [-9,25,37,15,'#88c979'], [-30,14,31,15,'#f5d474'],
+      [6,-42,46,21,'#508a62'], [47,25,23,39,'#46b08a'], [-50,48,29,23,'#64a564'],
+      [-17,10,21,9,'#dfc75c'], [8,-13,19,9,'#83be64'], [10,7,12,12,'#c8dc65'],
+      [-26,-37,26,26,'#388c71'], [60,-38,22,29,'#39846f'], [-32,29,23,21,'#a8d251'],
+    ] as const) {
+      c.save();
+      c.translate(x,z);
+      c.rotate(-.43);
+      c.scale(rx,rz);
+      const gradient = c.createRadialGradient(0,0,0,0,0,1);
+      gradient.addColorStop(0,color);
+      gradient.addColorStop(1,color + '00');
+      c.fillStyle = gradient;
+      c.fillRect(-1,-1,2,2);
+      c.restore();
     }
   }
+  if (campaign) paintClimates(c,w,h);
+  // Blend broad changes in grass colour with fine grain. Each layer is
+  // interpolated across the lawn, so patches have no visible outlines.
+  c.save();
+  const layer = document.createElement('canvas');
+  const brush = layer.getContext('2d')!;
+  const shade = winter ? [121, 159, 201] : [65, 125, 75];
+  const sun = winter ? [255, 255, 255] : [255, 235, 116];
+  for (const [spacing, opacity] of [[4.3, .115], [1.35, .075], [.38, .05]]) {
+    layer.width = Math.ceil(w / spacing);
+    layer.height = Math.ceil(h / spacing);
+    const pixels = brush.createImageData(layer.width, layer.height);
+    const data = pixels.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const light = rand();
+      for (let n = 0; n < 3; n++) data[i + n] = shade[n] + light * (sun[n] - shade[n]);
+      data[i + 3] = 255;
+    }
+    brush.putImageData(pixels, 0, 0);
+    c.globalAlpha = opacity;
+    c.drawImage(layer, -w / 2, -h / 2, w, h);
+  }
   if (terrain.naturalWidth) {
-    // Overlap irregular brush patches rather than repeating a visible grid.
-    c.save();
-    c.globalAlpha = winter ? 0.15 : 0.032;
+    // Mirror the fine painted detail so neighbouring edges meet seamlessly.
+    c.globalAlpha = winter ? .23 : .075;
     const half = terrain.naturalWidth / 2;
     const sx = winter ? half : 0, sy = winter ? 0 : half;
-    for (let z = -h / 2; z < h / 2 + 10; z += 10) {
-      for (let x = -w / 2; x < w / 2 + 10; x += 10) {
+    for (let j = 0; j * 16 < h; j++) {
+      for (let i = 0; i * 20 < w; i++) {
         c.save();
-        c.translate(x + rand() * 4, z + rand() * 4);
-        c.rotate((rand() - .5) * .56);
-        c.beginPath();
-        c.ellipse(0, 0, 10, 8, 0, 0, Math.PI * 2);
-        c.clip();
+        c.translate(20 * i + 10 - w / 2, 16 * j + 8 - h / 2);
+        c.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1);
         c.drawImage(terrain, sx + 3, sy + 3, half - 6, half - 6, -10, -8, 20, 16);
         c.restore();
       }
     }
-    c.restore();
   }
-  c.lineJoin = 'round';
-  for (const lane of survey?[]:LANES) {
+  c.restore();
+  c.lineJoin = campaign ? 'miter' : 'round';
+  for (const lane of LANES) {
     c.beginPath();
     for (const [x, z] of lane.pts) c.lineTo(x, z);
     for (const width of [4.4, 3.94, 3.52, 3.22]) {
@@ -75,7 +106,7 @@ export function meadow() {
       c.ellipse(x, z, 0.12 + rand() * 1.2, 0.06 + rand() * 0.09, -0.25, 0, Math.PI * 2);
       c.fill();
     }
-    for (const lane of survey?[]:LANES) {
+    for (const lane of LANES) {
       lane.pts.slice(1).forEach(([bx, bz], i) => {
         const [ax, az] = lane.pts[i];
         const length = Math.hypot(bx - ax, bz - az);
@@ -92,7 +123,7 @@ export function meadow() {
     }
   }
   c.translate(centerX,centerZ);
-  for (let i = 1; !survey && i <= 12; i++) {
+  for (let i = 1; i <= 12; i++) {
     c.strokeStyle = winter ? '#30487217' : '#4d294118';
     c.lineWidth = 2 + i * 0.24;
     if(!campaign)c.strokeRect(-RING, -RING, 2 * RING, 2 * RING);
@@ -109,6 +140,7 @@ export function meadow() {
 
 // Small clusters of blades and wildflowers in a single draw call.
 export function wildflowers() {
+  const tufts: { x: number; z: number; first: number; end: number }[] = [];
   const rand = mulberry32(130);
   const pos: number[] = [], colors: number[] = [];
   const tint = new THREE.Color();
@@ -116,26 +148,45 @@ export function wildflowers() {
     if (s.kind !== 'ground') continue;
     // Keep every vertex in the tuft on the same shelf, even beside a cliff.
     const base = groundY(s.x, s.z);
-    for (let j = 0; j < (winter ? 1 : 6); j++) {
+    const {side,amount} = climate(s.x,s.z);
+    const arid = campaign && side !== 3 && amount > .48;
+    if (arid && rand() < .72) continue;
+    for (let j = 0; j < (winter ? 1 : 4); j++) {
       const x = s.x + (rand() - 0.5) * 2.8, z = s.z + (rand() - 0.5) * 2.8;
-      const flower = rand() < 0.17;
+      const flower = !arid && rand() < .055;
+      const first = pos.length / 3;
       for (let i = -1; i <= 1; i++) {
         const a = x + i * 0.08, h = 0.09 + rand() * 0.18;
         pos.push(a - 0.055, base, z, a + 0.055, base, z, a + i * 0.1, base + h, z - 0.06);
-        tint.set(winter ? 0x849daf : i ? 0x608535 : 0xc2ce56);
+        tint.set(arid ? [0xa2bed2,0x794234,0xbe813a][side] : winter ? 0x849daf : i ? 0x608535 : 0xc2ce56);
         for (let k = 0; k < 3; k++) colors.push(tint.r, tint.g, tint.b);
         if (flower) {
           pos.push(a - 0.06, base + h, z, a + 0.06, base + h, z, a, base + h + 0.07, z - 0.12);
-          tint.set(winter ? 0xffffff : i ? 0xffdf64 : 0xfffbe1);
+          tint.set(winter ? 0xffffff : i ? 0xffe498 : 0xfffbe1);
           for (let k = 0; k < 3; k++) colors.push(tint.r, tint.g, tint.b);
         }
       }
+      if (campaign) tufts.push({ x, z, first, end: pos.length / 3 });
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  // A path can disappear when a workshop is removed or a crew moves on.
+  // Reuse the original blades and only update the visible triangles.
+  function trim(covered: (x: number, z: number) => boolean) {
+    const index = geo.index ?? new THREE.Uint32BufferAttribute(geo.getAttribute('position').count, 1);
+    let count = 0;
+    for (const tuft of tufts) {
+      if (covered(tuft.x, tuft.z)) continue;
+      for (let i = tuft.first; i < tuft.end; i++) index.array[count++] = i;
+    }
+    index.needsUpdate = true;
+    geo.setIndex(index);
+    geo.setDrawRange(0, count);
+  }
+  return { mesh, trim };
 }
 
 export function trail() {
@@ -203,5 +254,5 @@ export function snowfall() {
   const flakes = new THREE.Points(geo, material);
   flakes.frustumCulled = false;
   flakes.renderOrder = 5;
-  return { flakes, uniforms };
+  return { points: flakes, uniforms };
 }

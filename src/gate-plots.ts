@@ -1,6 +1,6 @@
-import { LANES, TILE, poseAt, siteAt } from './map.ts';
+import { LANES, OUTER, TILE, poseAt, siteAt } from './map.ts';
 import { groundY, roadY } from './grade.ts';
-import { founded } from './world.ts';
+import { campaign } from './world.ts';
 
 export const gateCost = [22, 10] as const;
 
@@ -25,7 +25,7 @@ export const gatePlotAt = (x: number, z: number) => byTile.get(tileKey(x, z));
 
 export const lanePlots = LANES.map((road, lane) => {
   const plots = new Map<number, GatePlot>();
-  if (!founded) return plots;
+  if (!campaign) return plots;
   // Leave the keep footprint and the portal mouth clear.
   for (let offset = 2 * TILE; road.len - offset >= 1.5 * TILE; offset += TILE) {
     const center = road.len - offset;
@@ -55,3 +55,16 @@ export const lanePlots = LANES.map((road, lane) => {
   }
   return plots;
 });
+
+// Each side includes its two corners. Overlapping walls are only paid for once.
+export const outerSides = campaign ? lanePlots.map((plots, lane) => {
+  const plot = plots.get(OUTER)!;
+  const sites: number[] = [];
+  for (let u = -OUTER; u <= OUTER; u += TILE) {
+    if (Math.abs(u) <= TILE) continue;
+    const index = lane % 2 ? siteAt(plot.x, u) : siteAt(u, plot.z);
+    if (index == null) throw Error('Outer wall crosses a road or water.');
+    sites.push(index);
+  }
+  return { plot, sites };
+}) : [];

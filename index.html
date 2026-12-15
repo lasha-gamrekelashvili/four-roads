@@ -43,10 +43,24 @@
     <div id="edges"></div>
 
     <div id="hud">
-      <section id="stats" class="panel ui">
-        <div><small><svg aria-hidden="true" viewBox="0 0 28 28"><path fill="#c4acaa" d="M4 9h20v17H4z"/><path fill="#fff5d8" d="M3 3h5v4h4V3h4v4h4V3h5v9H3zM6 12h14v13H6z"/><path fill="#95523e" d="M10 26v-6a4 4 0 0 1 8 0v6"/><path fill="#da8160" d="M10 26v-6a4 4 0 0 1 4-4v10"/></svg>Keep</small><b id="hp"></b><span class="bar"><i id="hpbar"></i></span></div>
-        <div><small><svg aria-hidden="true" viewBox="0 0 28 28"><path fill="#c67621" d="M14 1 26 8v13l-12 6L2 21V8z"/><path fill="#ffcd4f" d="m14 1 12 7-1 10-11 6L3 18 2 8z"/><path fill="#fff09a" d="m14 1 12 7-12 6L2 8z"/><path fill="#e79529" d="m14 6 6 6-6 7-6-7z"/></svg>Gold</small><b id="gold"></b></div>
-        <div><small>Gates</small><span id="gates"></span></div>
+      <section id="stats" class="panel ui" aria-label="Keep and gates">
+        <div class="keep">
+          <button id="crest" aria-label="Return to keep" title="Return to keep (Space)">
+            <svg id="keep-crest" viewBox="0 0 58 72" aria-hidden="true">
+              <path fill="#192633" d="M1 1h56v46Q56 60 29 71 2 60 1 47Z"/>
+              <path fill="#ddae62" d="M3 3h52v43Q54 58 29 68 4 58 3 46Z"/>
+              <path fill="#ac4035" d="M6 6h46v39Q51 55 29 64 7 55 6 45Z"/>
+              <path fill="#d95b40" d="M6 6h23v58Q7 55 6 45Z"/>
+              <path fill="#822e2e" d="M6 6h46v6H6z"/>
+              <path fill="#ffdf91" d="M1 1h56v6H1zM10 16h2v26l-2 2zm36 0h2v28l-2-2z"/>
+              <path fill="#fff2c7" d="M15 25h5v4h4V18h3v3h4v-3h3v11h4v-4h5v9l-2 2v11H33v-6a4 4 0 0 0-8 0v6H17V36l-2-2z"/>
+              <path fill="#e5b462" d="M15 33h28l-2 3H17zm14 17 3 4-3 4-3-4z"/>
+            </svg>
+          </button>
+          <small>Keep</small><b id="hp"></b><span class="bar"><i id="hpbar"></i></span>
+        </div>
+        <div id="treasury"><small>Gold</small><b id="gold"></b></div>
+        <div class="gate-status"><small>Gates</small><span id="gates"></span></div>
         <button id="repair" hidden></button>
       </section>
 
@@ -54,7 +68,7 @@
         <div class="line">
           <button id="wavetoggle" aria-controls="incoming">
             <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
-            <small id="wavenum"></small><span id="status"></span>
+            <span><b id="wavenum"></b><span id="status"></span></span>
           </button>
           <button id="start" class="main"></button>
         </div>
@@ -62,11 +76,11 @@
       </section>
     </div>
 
-    <nav id="controls" class="ui">
-      <button id="pause"></button>
-      <button id="speed"></button>
-      <button id="sound" aria-pressed="true">Sound on</button>
-      <button id="full">Full screen</button>
+    <nav id="controls" class="ui" aria-label="Game controls">
+      <button id="pause" aria-label="Pause"></button>
+      <button id="speed" title="Change speed"></button>
+      <button id="sound" aria-label="Sound" aria-pressed="true" title="Mute sound"></button>
+      <button id="full" title="Full screen (F)" aria-label="Full screen"></button>
     </nav>
 
     <div id="map-panel" class="ui">

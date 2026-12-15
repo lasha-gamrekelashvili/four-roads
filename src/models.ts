@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { asset } from './assets.ts';
+import { ranger, WallArcher } from './archers.ts';
 import { TOWERS } from './config.ts';
 import type { TowerId } from './config.ts';
 import { GOLD, IRON, STONE, STONE_DARK, STONE_LIT, WOOD, WOOD_DARK, WOOD_LIT, ball, box, cone, cyl, mat, part, shape } from './kit.ts';
@@ -17,6 +18,8 @@ export interface TowerModel {
   head?: THREE.Object3D;
   /** Spins or bobs slowly so the tower looks alive. */
   idle?: THREE.Object3D;
+  crew?: WallArcher[];
+  teeth?: THREE.Object3D;
   /** Gold marks that show the level. The view keeps them turned to the camera. */
   pips?: THREE.Object3D;
   /** Whether it should be turned to face out of the castle. */
@@ -26,14 +29,14 @@ export interface TowerModel {
 }
 
 /** `onWall` is for a straight piece of wall. Ground and corners have room for the full tower. */
-export function towerModel(type: TowerId, level: number, onWall = false): TowerModel {
+export function towerModel(type: TowerId, level: number, onWall = false, inlay?: number): TowerModel {
   const file = builtFromFiles(type, level);
   if (file) return file;
-  const model = (onWall ? wallMounted(type, level) : null) ?? towerBody(type, level);
-  const accent = TOWERS[type].color;
-  if (level > 1) {
+  const accent = inlay ?? TOWERS[type].color;
+  const model = (onWall ? wallMounted(type, level, accent) : null) ?? towerBody(type, level, accent);
+  if (level > 1 && type !== 'archers' && type !== 'arrow' && type !== 'cannon') {
     const r = onWall ? 0.97 : 1.24;
-    model.root.add(shape(`trim-${type}-${level}-${onWall}`, k => {
+    model.root.add(shape(`trim-${type}-${level}-${onWall}-${accent}`, k => {
       for (const side of [-1, 1]) {
         const x = side * r * 0.72, z = -r * 0.68;
         const h = level === 3 ? 1.26 : 0.72;
@@ -41,7 +44,7 @@ export function towerModel(type: TowerId, level: number, onWall = false): TowerM
         k.add(GOLD, cyl(0.17, 0.17, 0.12, 6).translate(x, h, z));
         if (level === 3) {
           k.add(accent, box(0.38, 0.57, 0.09).translate(x + side * 0.19, h - 0.35, z));
-          k.add(GOLD, new THREE.OctahedronGeometry(0.21).scale(0.83, 1.6, 0.83).translate(x, h + 0.24, z));
+          k.glow(inlay ?? GOLD, new THREE.OctahedronGeometry(0.21).scale(0.83, 1.6, 0.83).translate(x, h + 0.24, z));
         }
       }
     }));
@@ -64,7 +67,7 @@ export function towerModel(type: TowerId, level: number, onWall = false): TowerM
       }
     }));
     const size = onWall ? 0.56 : 0.88;
-    const halo = shape(`orbit-${type}-${onWall}`, k => {
+    const halo = shape(`orbit-${type}-${onWall}-${accent}`, k => {
       k.add(accent, new THREE.TorusGeometry(size, 0.034, 5, 24).rotateX(1.12));
       for (let i = 0; i < 3; i++) {
         k.add(0xfff4b7, new THREE.OctahedronGeometry(0.125).translate(size, 0, 0).rotateZ(i * 2 * Math.PI / 3).rotateX(1.12));
@@ -105,36 +108,89 @@ function addPips(root: THREE.Group, level: number, out = 1.45): THREE.Object3D {
   return pips;
 }
 
-/** The turning part of the Arrow tower. */
-const crossbow = () => shape('arrow-top', k => {
-  k.surface('steel', IRON, cyl(0.24, 0.34, 0.5, 8).translate(0, -0.24, 0));
-  k.surface('oak', WOOD_LIT, box(0.28, 0.24, 1.7));
-  k.surface('oak', WOOD_DARK, box(0.36, 0.3, 0.3).translate(0, 0, -0.72), box(0.36, 0.3, 0.24).translate(0, 0, 0.6));
-  for (const s of [-1, 1]) {
-    k.add(TOWERS.arrow.color, box(0.98, 0.15, 0.22).translate(s * 0.48, 0, 0).rotateY(s * 0.35).translate(0, 0.06, 0.64));
-    k.surface('steel', IRON, box(0.12, 0.22, 0.28).translate(s * 0.93, 0, 0).rotateY(s * 0.35).translate(0, 0.06, 0.64));
-    k.add(0xf4ead2, box(1.1, 0.04, 0.04).translate(s * 0.55, 0, 0).rotateY(-s * 0.62).translate(0, 0.16, -0.33));
-  }
-  k.add(0xf4ead2, box(0.08, 0.08, 1.5).translate(0, 0.2, 0.35));
-  k.add(0xd5dae2, cone(0.12, 0.32, 4).rotateX(Math.PI / 2).translate(0, 0.2, 1.22));
-});
+// The base only swivels. Its moving parts pitch independently, with a
+// separate release point so shots stay attached on walls and sloped ground.
+export class Turret extends THREE.Group {
+  carriage = new THREE.Group();
+  tip = new THREE.Object3D();
+  cord?: THREE.Mesh;
+  arrow?: THREE.Mesh;
+  lookout?: THREE.Mesh;
 
-/** The turning part of the Cannon. */
-const gun = () => shape('cannon-top', k => {
-  k.surface('oak', WOOD_DARK, cyl(0.72, 0.82, 0.24, 8).translate(0, -0.3, 0));
-  for (const x of [-0.52, 0.52]) {
-    k.surface('oak', WOOD, box(0.18, 0.62, 1.15).translate(x, 0, 0));
-    k.add(TOWERS.cannon.color, box(0.22, 0.14, 1.2).translate(x, 0.3, 0));
+  constructor(type: 'arrow' | 'cannon', accent: number, level: number) {
+    super();
+    this.add(this.carriage);
+    this.carriage.add(this.tip);
+    const edging = level === 3 ? GOLD : 0xc4dbe7;
+    if (type === 'arrow') {
+      this.tip.position.set(0, .2, 1.23);
+      this.carriage.add(shape('arrow-rest-' + level + '-' + accent, k => {
+        k.surface('steel', IRON, cyl(.24, .34, .5, 8).translate(0, -.24, 0));
+        k.surface('oak', WOOD_LIT, box(.28, .24, 1.7));
+        k.surface('oak', WOOD_DARK, box(.36, .3, .3).translate(0, 0, -.72), box(.36, .3, .24).translate(0, 0, .6));
+        for (const s of [-1, 1]) {
+          const limb = (g: THREE.BufferGeometry, x: number) =>
+            g.translate(s * x, 0, 0).rotateY(s * .35).translate(0, .06, .64);
+          k.surface('oak', WOOD, limb(box(.98, .15, .22), .48));
+          k.add(accent, limb(box(.76, .04, .21), .49).translate(0, .084, 0));
+          k.surface('steel', IRON, limb(box(.12, .22, .28), .93));
+          k.add(GOLD, limb(ball(.076), .93).translate(0, .12, 0));
+          if (level > 1) {
+            k.add(edging, limb(box(.29,.19,.32),.342));
+            k.add(0x154463, limb(box(.193,.216,.33),.342));
+          }
+          if (level === 3) {
+            k.add(GOLD, limb(cone(.143,.398,4).rotateZ(-s*1.24),1.052));
+            k.glow(accent, limb(new THREE.OctahedronGeometry(.116),.342).translate(0,.116,0));
+          }
+        }
+      }));
+      // Scale the V about its two tips so the cord stays on the arms.
+      this.cord = shape('bow-cord', k => {
+        for (const s of [-1, 1])
+          k.add(0xffe7b2, box(1.24, .04, .045).rotateY(-s * .79).translate(s * .437, 0, -.44));
+      });
+      this.cord.position.set(0, .18, .32);
+      this.arrow = shape('loaded-arrow-' + accent, k => {
+        k.add(0xf4ead2, box(.082, .082, 1.62).translate(0, .2, .26));
+        k.add(IRON, cone(.15, .38, 4).rotateX(Math.PI / 2).translate(0, .2, 1.19));
+        k.glow(accent, cyl(.116, .08, .18, 6).rotateX(Math.PI / 2).translate(0, .2, .93));
+        for (const s of [-1, 1]) k.add(0xb73725, box(.12, .06, .34).rotateY(-s * .35).translate(s*.08,.2,-.34));
+      });
+      this.carriage.add(this.cord, this.arrow);
+    } else {
+      this.add(shape('cannon-seating', k => {
+        k.surface('oak', WOOD_DARK, cyl(.72, .82, .24, 8).translate(0, -.3, 0));
+        for (const x of [-.52, .52]) {
+          k.surface('oak', WOOD, box(.18, .62, 1.15).translate(x, 0, 0));
+          k.add(GOLD, box(.22, .14, 1.2).translate(x, .3, 0), ball(.11).translate(x*1.17, .14, 0));
+        }
+      }));
+      this.carriage.position.y = .24;
+      this.carriage.rotation.x = -.32;
+      this.tip.position.z = 1.68;
+      this.carriage.add(shape('cannon-moving-' + level + '-' + accent, k => {
+        const along = (g: THREE.BufferGeometry, z: number) => g.rotateX(Math.PI / 2).translate(0, 0, z);
+        k.surface('steel', 0x343a45, along(cyl(.35, .47, 2, 10), .6));
+        k.add(0x262b34, along(ball(.44), -.4), along(cyl(.45, .45, .2, 10), 1.55), along(cyl(.5, .5, .14, 10), .1));
+        k.add(GOLD, along(cyl(.42, .43, .08, 10), .95));
+        k.glow(accent, along(cyl(.395, .415, .1, 10), 1.12));
+        k.add(0x0f1115, along(cyl(.27, .27, .04, 10), 1.66));
+        if (level > 1) {
+          k.add(edging, along(cyl(.518,.518,.092,10),.081), along(cyl(.457,.457,.13,10),1.59));
+          k.add(0x154463, along(cyl(.447,.488,.455,10),.427));
+        }
+        if (level === 3) {
+          k.add(GOLD, along(cyl(.467,.467,.078,10),.664), along(cyl(.394,.394,.081,10),1.313));
+          k.glow(accent, new THREE.OctahedronGeometry(.171).scale(.9,.625,1.1).translate(0,.46,.415));
+        }
+      }));
+    }
   }
-  const aim = (g: THREE.BufferGeometry, along: number) => g.translate(0, along, 0).rotateX(Math.PI / 2 - 0.25).translate(0, 0.15, 0.7);
-  k.surface('steel', 0x343a45, aim(cyl(0.35, 0.47, 2, 10), 0));
-  k.add(0x262b34, aim(ball(0.44), -1), aim(cyl(0.45, 0.45, 0.2, 10), 0.95), aim(cyl(0.5, 0.5, 0.14, 10), -0.5));
-  k.add(GOLD, aim(cyl(0.42, 0.43, 0.08, 10), 0.35));
-  k.add(0x0f1115, aim(cyl(0.27, 0.27, 0.04, 10), 1.06));
-});
+}
 
 /** Low, narrow versions that fit between the battlements. They face outwards. */
-function wallMounted(type: TowerId, level: number): TowerModel | null {
+function wallMounted(type: TowerId, level: number, inlay: number): TowerModel | null {
   const accent = TOWERS[type].color;
   const bright = mat(accent, 0.55);
   const root = new THREE.Group();
@@ -161,7 +217,7 @@ function wallMounted(type: TowerId, level: number): TowerModel | null {
         k.add(0xd5dae2, cone(0.06, 0.13, 4).translate(x, 0.86, z));
       }
     }));
-    head = new THREE.Group().add(crossbow());
+    head = new Turret('arrow', inlay, level);
     head.scale.setScalar(0.8);
     head.position.y = 1.04;
     muzzle = 1.2;
@@ -176,7 +232,7 @@ function wallMounted(type: TowerId, level: number): TowerModel | null {
       k.surface('oak', WOOD, cyl(0.19, 0.19, 0.46, 8).translate(0.8, 0.23, -0.9));
       for (const y of [0.1, 0.36]) k.surface('steel', IRON, cyl(0.21, 0.21, 0.06, 8).translate(0.8, y, -0.9));
     }));
-    head = new THREE.Group().add(gun());
+    head = new Turret('cannon', inlay, level);
     head.scale.setScalar(0.78);
     head.position.y = 0.54;
     muzzle = 1;
@@ -233,40 +289,54 @@ function wallMounted(type: TowerId, level: number): TowerModel | null {
 }
 
 // Round galleries use the same white coping and recessed boards as the castle corners.
-function watchDeck(h: number, r: number, sides: number) {
-  return shape('watch-deck-' + sides, k => {
+function watchDeck(h: number, r: number, sides: number, level: number, inlay: number) {
+  return shape('watch-deck-' + sides + '-' + level + '-' + inlay, k => {
     k.add(0xaba4b6, cyl(r*.93,r,.24,sides).translate(0,.12,0));
     k.add(0xefeaf0, cyl(r*.72,r*.9,h-.5,sides).translate(0,h/2-.05,0));
     k.add(0xc3bdcd, cyl(r,r*.72,.32,sides).translate(0,h-.4,0));
     k.add(0xfffbfa, cyl(r,r,.22,sides).translate(0,h-.15,0));
     k.add(0xf09a6d, cyl(r*.9,r*.9,.12,sides).translate(0,h-.045,0));
+    if (level > 1) {
+      k.add(0x174362, cyl(r*1.01,r*.947,.168,sides).translate(0,h-.27,0));
+      k.add(level === 3 ? GOLD : 0xb0c9dc, cyl(r*1.027,r*1.027,.072,sides).translate(0,h-.181,0));
+    }
     for (let i=0;i<8;i++){
       const a=i*Math.PI/4;
       k.add(0xfff8f6,box(.43,.32,.22).translate(0,h+.11,r*.9).rotateY(a));
       k.add(0x77738c,box(.13,h*.31,.18).translate(0,h*.46,r*.821).rotateY(a));
+      if (level > 1)
+        k.add(level === 3 ? GOLD : 0x95b3cb,box(.45,.075,.25).translate(0,h+.274,r*.9).rotateY(a));
+      if (level === 3 && i%2 === 0) {
+        k.add(IRON,box(.254,.254,.094).rotateZ(.785).translate(0,h-.218,r).rotateY(a));
+        k.glow(inlay,new THREE.OctahedronGeometry(.124).translate(0,h-.218,r+.047).rotateY(a));
+      }
     }
   });
 }
 
-function towerBody(type: TowerId, level: number): TowerModel {
+function towerBody(type: TowerId, level: number, inlay = TOWERS[type].color): TowerModel {
   const root = new THREE.Group();
   const accent = TOWERS[type].color;
   const bright = mat(accent, 0.55);
   let head: THREE.Object3D | undefined;
   let idle: THREE.Object3D | undefined;
+  let teeth: THREE.Object3D | undefined, crew: WallArcher[] | undefined;
   let muzzle = 2.5;
 
   if (type === 'arrow') {
-    root.add(watchDeck(2.94, 1.24, 16));
-    head = new THREE.Group();
+    root.add(watchDeck(2.94, 1.24, 16, level, inlay));
+    const platform = new Turret('arrow', inlay, level);
+    platform.lookout = ranger(level, inlay, true);
+    platform.lookout.position.set(.52, -.48, -.436);
+    platform.lookout.scale.setScalar(.797);
+    platform.add(platform.lookout);
+    head = platform;
     head.position.y = 3.42;
-    head.add(crossbow());
     muzzle = 3.55;
   } else if (type === 'cannon') {
-    root.add(watchDeck(1.53, 1.35, 12));
-    head = new THREE.Group();
+    root.add(watchDeck(1.53, 1.35, 12, level, inlay));
+    head = new Turret('cannon', inlay, level);
     head.position.y = 1.95;
-    head.add(gun());
     muzzle = 2.3;
   } else if (type === 'frost') {
     root.add(shape('frost', k => {
@@ -331,46 +401,53 @@ function towerBody(type: TowerId, level: number): TowerModel {
     }));
     muzzle = 2;
   } else if (type === 'archers') {
-    // Three archers behind a low screen of shields. They look outwards.
-    root.add(shape('archers', k => {
-      k.add(0x172434, box(2.7,.13,1.45).translate(0,.065,0));
-      for (const x of [-1.22,1.22]) {
-        k.add(0x492731, cyl(.045,.07,1.68,6).translate(x,.84,-.52));
-        k.add(GOLD, ball(.095).translate(x,1.7,-.52));
-        k.add(0xd53416, box(.41,.66,.072).translate(x*.85,1.27,-.52));
+    // Leave the skyline to the hoods and plumes. Rank colours repeat
+    // across the front shields so the whole team reads as one placement.
+    root.add(shape('archers-' + level + '-' + inlay, k => {
+      const edge = level === 3 ? GOLD : level === 2 ? 0xcfdeed : WOOD_LIT;
+      k.surface('oak', WOOD, box(2.64,.13,1.5).translate(0,.065,0));
+      k.surface('oak', WOOD_DARK, box(2.69,.14,.16).translate(0,.35,.767));
+      for (const x of [-1.25,1.25]) {
+        k.add(IRON, cyl(.065,.083,.704,6).translate(x,.352,.768));
+        k.add(edge, ball(.091).translate(x,.706,.768));
       }
-      k.surface('oak', WOOD_DARK, box(2.7, 0.12, 0.16).translate(0, 0.46, 0.9), box(2.7, 0.12, 0.16).translate(0, 0.16, 0.9));
-      for (let i = 0; i < 5; i++) {
-        const x = (i - 2) * 0.54;
-        k.add(i % 2 ? accent : WOOD_LIT, box(0.46, 0.56, 0.12).translate(x, 0.3, 1.02));
-        k.add(GOLD, ball(0.07).translate(x, 0.32, 1.1));
-      }
-      for (const x of [-0.85, 0, 0.85]) {
-        k.add(accent, cyl(0.19, 0.31, 0.78, 6).translate(x, 0.45, 0), cone(0.24, 0.36, 6).translate(x, 1.18, -0.04));
-        k.add(0x4a3a2c, cyl(0.27, 0.27, 0.08, 6).translate(x, 0.42, 0), box(0.14, 0.44, 0.14).rotateZ(0.3).translate(x + 0.1, 0.68, -0.24));
-        k.add(0xe8c9a6, ball(0.19).translate(x, 1, 0.04));
-        k.surface('oak', WOOD, new THREE.TorusGeometry(0.36, 0.04, 4, 8, Math.PI).rotateZ(-Math.PI / 2).translate(x, 0.72, 0.35));
-        k.add(0xf4ead2, box(0.03, 0.72, 0.03).translate(x, 0.72, 0.35));
+      for (const x of [-.848,0,.848]) {
+        for (const [scale, z, color] of [[1,.827,edge],[.842,.89,0x14506d]]) {
+          k.add(color, box(.723*scale,.36*scale,.072).translate(x,.383,z),
+            cone(.451*scale,.174*scale,4).rotateX(Math.PI).rotateY(.785).scale(1,1,.12).translate(x,.383-.22*scale,z));
+        }
+        k.add(0xffefc9, box(.186,.186,.042).rotateZ(.785).translate(x,.365,.937));
+        k.glow(level === 3 ? inlay : accent, new THREE.OctahedronGeometry(.103).translate(x,.365,.978));
       }
     }));
-    muzzle = 0.8;
+    crew = [-.846, 0, .846].map(x => {
+      const archer = new WallArcher(level,inlay);
+      archer.position.set(x,.13,x ? -.136 : .104);
+      archer.rotation.y = x * .123;
+      root.add(archer);
+      return archer;
+    });
+    muzzle = .91;
   } else if (type === 'spikes') {
-    root.add(shape('spikes', k => {
-      k.add(0x21354a, box(2.66,.15,1.24).translate(0,.08,.03));
-      for (const x of [-1,0,1]) k.add(0xcb391e,box(.42,.07,1.17).translate(x,.17,.03));
+    teeth = shape('spikes-' + inlay, k => {
       for (let i = 0; i < 5; i++) {
         const x = (i - 2) * 0.58, up = i % 2 ? -0.1 : -0.75;
         const lean = (g: THREE.BufferGeometry, along: number) => g.translate(0, along, 0).rotateX(Math.PI / 2 - 0.25).translate(x, up, 1.75);
         k.surface('oak', WOOD_DARK, lean(cyl(0.16, 0.19, 0.9, 6), -0.5));
         k.surface('steel', IRON, lean(cyl(0.19, 0.19, 0.12, 6), -0.05));
-        k.add(i % 2 ? accent : 0xc9cdd4, lean(cone(0.15, 0.95, 5), 0.45));
+        k.add(i % 2 ? inlay : 0xc9cdd4, lean(cone(0.15, 0.95, 5), 0.45));
       }
+    });
+    root.add(shape('spikes-base', k => {
+      k.add(0x21354a, box(2.66,.15,1.24).translate(0,.08,.03));
+      for (const x of [-1,0,1]) k.add(0xcb391e,box(.42,.07,1.17).translate(x,.17,.03));
       k.surface('steel', IRON, box(2.9, 0.35, 0.5).translate(0, 0.1, 0.95));
       k.add(0x6b7280, box(2.9, 0.1, 0.56).translate(0, 0.28, 0.95));
       for (let i = 0; i < 4; i++) k.add(0xc9cdd4, ball(0.08).translate((i - 1.5) * 0.72, 0.1, 1.21));
       // Braces that hold the beam from behind.
       for (const x of [-1, 1]) k.surface('oak', WOOD, box(0.18, 0.18, 1.5).rotateX(0.28).translate(x, 0.24, 0.15));
     }));
+    root.add(teeth);
   } else if (type === 'masons') {
     root.add(shape('masons', k => {
       k.add(0x233340, box(2.36,.11,1.55).translate(0,.04,0));
@@ -426,5 +503,5 @@ function towerBody(type: TowerId, level: number): TowerModel {
   body.add(...root.children);
   body.scale.y = 1.2;
   root.add(body);
-  return { root, head, idle, pips, outward: TOWERS[type].place === 'wall', muzzle: muzzle * s };
+  return { root, head, idle, pips, crew, teeth, outward: TOWERS[type].place === 'wall', muzzle: muzzle * s };
 }

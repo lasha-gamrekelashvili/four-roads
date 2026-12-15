@@ -1,9 +1,8 @@
-import { gateCost } from './gate-plots.ts';
-import { escapeText } from './voyage.ts';
 import type { Sim } from './sim.ts';
 import { LANES } from './map.ts';
-import { benefits, choices, costs, crafts, goods, milestones, ports, research, stages } from './realm.ts';
-import { mark, amount, waves, badges, coin } from './marks.ts';
+import { supplies, supplyIcon, supplyPlans, SUPPLY_COST } from './supplies.ts';
+import { choices, costs, crafts, craftName, CUT_WAVES, goods, milestones, stages, STOCKHOUSE, waveCount } from './realm.ts';
+import { mark, amount, badges } from './marks.ts';
 import { portrait } from './portraits.ts';
 
 export function button(action: string, text: string, n = 0, disabled = false, label = '') {
@@ -12,212 +11,179 @@ export function button(action: string, text: string, n = 0, disabled = false, la
     aria ? 'aria-label="' + aria + '" title="' + aria + '"' : ''
   }>${text}</button>`;
 }
-const row = (art: string, title: string, desc: string, actions = '') =>
-  `<div class="ledger">${art}<div><strong>${title}</strong><small>${desc}</small></div>${actions}</div>`;
+const row = (art: string, title: string, desc: string, actions: string, site?: number) =>
+  `<div class="ledger"${site == null ? '' : ' data-site="' + site + '"'}>${art}<strong>${title}</strong><small>${desc}</small><div class="work-actions">${actions}</div></div>`;
 const note = (text: string) => '<div class="ledger-note">' + text + '</div>';
-const meter = (left: number, total: number) =>
-  `<progress max="${total}" value="${total - left}" aria-label="Waves completed"></progress>`;
 const craft = (i: number, l = 1) => portrait('craft', l, i);
-const spot = (site: number, what: string) => button('locate', mark('pin'), site, false, 'Find ' + what + ' on the map');
 
-function harbor(g: Sim) {
-  const r = g.realm!,
-    busy = r.trip >= 0;
-  const offer = busy ? ports[r.trip] : null;
-  const banner = `<div class="voyage-card">${portrait('ship')}<div>
-    <strong>${offer ? 'Bound for ' + offer.name : 'Merchant ship ready'}</strong>
-    <small>${
-      offer ? offer.reward + ' in ' + waves(r.tripLeft) : 'Pay on departure. Clear waves to bring your reward home.'
-    }</small>
-    ${offer ? meter(r.tripLeft, Math.max(r.duration(r.trip), r.tripLeft)) : ''}</div>
-    ${button('port', mark('pin') + 'Dock', 0, false, 'View dock on the map')}</div>`;
-  const offers = ports
-    .map((p, i) => {
-      const balance = p.pay === 3 ? g.gold : r.stock[p.pay];
-      const short = balance < p.cost;
-      const on = r.trip === i;
-      const text = on
-        ? 'At sea'
-        : !busy && short
-        ? 'Need ' + (p.cost - balance) + ' ' + (goods[p.pay]?.toLowerCase() || 'gold')
-        : '';
-      const icon = [coin, badges[1], mark('upgrade'), badges[3], mark('town')][i];
-      const route = `<span class="exchange">${amount(p.pay, p.cost, !busy && short)}${mark(
-        'right',
-      )}<span class="reward">${icon}${p.reward}</span></span>`;
-      return `<div class="route ${on ? 'at-sea' : ''}"><div><strong>${p.name}<small>${mark('clock')}${waves(
-        r.duration(i),
-      )}</small></strong>
-      ${route}${text ? '<small class="' + (on ? '' : 'deficit') + '">' + text + '</small>' : ''}</div>
-      ${button(
-        'sail',
-        on ? mark('ship') : 'Send',
-        i,
-        g.phase !== 'build' || busy || short,
-        'Send ship to ' + p.name,
-      )}</div>`;
-    })
-    .join('');
-  return banner + offers + note('One ship, one route at a time. Study Navigation to shorten every trip.');
+function towerMaterials(g: Sim) {
+  const r = g.realm!, income = r.supplyIncome(g);
+  const material = (id: number) => {
+    const name = supplies[id].name, held = r.supplies[id], next = income[id];
+    return button('find-supply',
+      supplyIcon(id) + '<span>' + name + '</span>' + mark('pin') +
+      '<small>' + held + ' held · <b>+' + next + ' next</b></small>',
+      id, false, 'Find ' + name + ' · ' + held + ' held · +' + next + ' next wave');
+  };
+  let complete = 0;
+  const rows = supplyPlans.map(({ region, place, wood, stone }) => {
+    complete += Number(r.supplies[wood] >= SUPPLY_COST) + Number(r.supplies[stone] >= SUPPLY_COST);
+    return `<section class="material-pair">
+      <div><span>${LANES[region].name} · ${place}</span>
+        <b>${supplies[wood].effect} · ${supplies[stone].effect}</b></div>
+      ${material(wood)}${material(stone)}
+    </section>`;
+  });
+  return `<details class="tower-materials">
+    <summary>
+      <span class="samples" aria-hidden="true">${supplyIcon(6)}${supplyIcon(1)}</span>
+      <strong>Level 3 materials</strong><span>${complete}/${supplies.length} ready ${mark('right')}</span>
+    </summary>
+    <small>Spend gold and ${SUPPLY_COST} of any one material for a level 3 tower or squad. Your choice adds a permanent effect.</small>
+    <small>Choose a material to find a site. Each worker gathers 1 per wave along with timber or stone.</small>
+    ${rows.join('')}
+  </details>`;
 }
 
 export function councilPage(g: Sim, tab: number) {
-  const r = g.realm!,
-    ok = g.phase === 'build';
-  const canPay = (bill: number[]) => bill.every((n, i) => r.stock[i] >= n);
-  const bill = (values: readonly number[], income = false) =>
-    '<span class="bill">' + values.map((n, i) => (n ? amount(i, n, !income && r.stock[i] < n) : '')).join('') + '</span>';
-  const settlers = () =>
-    row(
-      portrait('worker'),
-      'Settlers · ' + r.available + ' idle',
-      r.population + ' of ' + r.beds + ' beds' + (r.population >= r.beds ? ' · Build a cottage' : bill([0, 0, 30])),
-      button('hire', 'Hire', 0, !ok || r.stock[2] < 30 || r.population >= r.beds),
-    );
+  const r = g.realm!;
+  const ok = g.phase === 'build';
+  const canPay = (cost: readonly number[]) => cost.every((n, i) => r.stock[i] >= n);
+  const bill = (values: readonly number[]) =>
+    '<span class="bill">' + values.map((n, i) => n ? amount(i, n, r.stock[i] < n) : '').join('') + '</span>';
+  const full = r.population >= r.beds;
+  const settlers = () => {
+    const price = full ? '' : badges[2] + '30';
+    const action = button('hire', 'Hire' + price, 0, !ok || r.stock[2] < 30 || full,
+      full ? 'Build a cottage to house more settlers' : 'Hire a settler for 30 food');
+    return `<section class="menu-row residents">
+      ${portrait('worker')}
+      <div><strong>${r.population} settlers · ${r.available} idle</strong>
+        <small>${r.population}/${r.beds} beds${full ? ' · Build a cottage' : ''}</small>
+      </div>
+      ${action}
+    </section>`;
+  };
+  const harvest = () => `<section class="menu-row harvest">
+    <div><strong>Next harvest</strong>${button('guide', 'Income ' + mark('right'))}</div>
+    <div>${r.income().map((n, i) => `<span>${badges[i]}<b>+${n}</b><small>${goods[i]}</small></span>`).join('')}</div>
+  </section>`;
   let html = ok ? '' : note(mark('clock') + ' Planning reopens after this wave.');
   if (tab === 0) {
     if (r.event >= 0) {
       const [title, a, b] = choices[r.event];
-      html +=
-        '<div class="event"><strong>' +
-        title +
-        '</strong>' +
-        button('event', a, 0, !ok) +
-        button('event', b, 1, !ok) +
-        '</div>';
+      html += `<section class="menu-row event"><strong>${title}</strong>
+        ${button('event', a, 0, !ok)}${button('event', b, 1, !ok)}</section>`;
     }
     const cost = r.levelCost();
-    if (r.tier < 7)
-      html += row(
-        portrait('keep', r.tier + 1),
-        stages[r.tier] + ' · Wave ' + milestones[r.tier],
-        '+8 keep health, stronger gates and towers' + bill(cost),
-        button('level', 'Upgrade', 0, !ok || g.wave < milestones[r.tier] || !canPay(cost)),
-      );
-    html += row(coin, 'Income per wave', bill(r.income(), true), button('guide', 'Earnings'));
-    html += settlers();
-    html += row(
-      portrait('ship'),
-      'Harbor',
-      r.trip < 0 ? 'Trade resources for gold or upgrades.' : ports[r.trip].name + ' · ' + waves(r.tripLeft) + ' left',
-      button('tab', 'Trade', 4),
-    );
-    html += row(portrait('keep', r.tier), 'Castle view', 'Return to the keep and reset the view.', button('home', 'Center'));
-    const news = r.story
-      .split(' · ')
-      .filter((part) => !part.startsWith('Harvest +'))
-      .join(' · ');
-    if (news) html += note(escapeText(news));
+    const next = milestones[r.tier];
+    const waiting = g.wave < next;
+    const disabled = !ok || waiting || !canPay(cost);
+    const upgrade = next ? button('level', (waiting ? mark('lock') : mark('upgrade')) + '<small>Upgrade</small>', 0, disabled) : '';
+    html += `<section class="menu-row town-tier">
+      ${portrait('keep', next ? r.tier + 1 : r.tier)}
+      <div>
+        <strong>${stages[next ? r.tier : r.tier - 1]}${waiting ? ` <span>· Wave ${next}</span>` : ''}</strong>
+        <small>${next ? '+8 keep health and stronger gates and towers.' : 'Your keep is fully upgraded.'}</small>
+      </div>
+      ${upgrade}
+      ${next ? bill(cost) : ''}
+    </section>`;
+    html += settlers() + harvest() + towerMaterials(g);
   } else if (tab === 1) {
-    html += note(
-      mark('explore') +
-        '<span>Tap land for towers or village buildings. Grow toward purple diamonds to restore landmarks.</span>',
-    );
-    html += row(
-      portrait('gate'),
-      'Gatehouse',
-      'Tap a road tile to place one gate per side. Narrow spots use an arch. Coral marks incoming enemies.' + bill(gateCost),
-    );
-
-    html +=
-      '<div class="gaterow">' +
-      LANES.map((l, i) => {
-        const built = r.gates[i];
-        const sub = built ? 'View' : 'Place';
-        return button(
-          'gate',
-          (g.plan.lanes.includes(i) ? '<i class="active-road" title="Incoming road"></i>' : '') +
-            l.name +
-            '<small>' +
-            sub +
-            '</small>',
-          i,
-          !built && !ok,
-        );
-      }).join('') +
-      '</div>';
-    const detail = [
-      'Harvest timber near trees',
+    const road = (i: number) => (g.plan.lanes.includes(i) ? mark('flag') : '') + LANES[i].name;
+    const inner = LANES.map((l, i) => button('gate', road(i), i, false, 'View ' + l.name + ' inner gate'));
+    const outer = LANES.map((l, i) => {
+      const { complete } = r.outerPlan(g, i);
+      const action = complete ? 'View' : g.outerGate(i) ? 'Fill gaps' : 'Preview';
+      return button('outer', road(i) + '<small>' + action + '</small>', i, !ok && !complete,
+        action + ' ' + l.name + ' outer wall');
+    });
+    const tips = [
+      'Timber each wave · ' + waveCount(CUT_WAVES) + ' per tree',
       'Gather stone near rocks',
       'Grow food near fields',
-      'House four settlers',
-      '+7% gate health per section. Select two ends.',
-      '+22% tower speed within 10 paces',
-      'Freeze one group beside a road. Single use.',
+      'Room for four more settlers',
+      '+7% gate health per section',
+      'Full harvest within 5 tiles',
     ];
-    html += note(
-      '<span>Homes and workshops extend your village by 5 tiles. Fresh resource sites beyond the keep can yield double.</span>',
-    );
-    html += crafts
-      .map((n, i) =>
-        row(
-          craft(i, i === 4 ? r.tier : 1),
-          n,
-          detail[i] + bill(costs[i]),
-          button('place', 'Place', i, !ok || !canPay(costs[i]), 'Place ' + n),
-        ),
-      )
-      .join('');
-    html += row(
-      mark('remove'),
-      'Dismantle',
-      'Recover half the base materials. Select a gate to move it.',
-      button('place', 'Remove', crafts.length, !ok),
-    );
-  } else if (tab === 2) {
-    html +=
-      settlers() +
-      note(
-        '<span>Use − or + to move workers. Nearby resources add 50%. A fresh district can earn double. Each upgrade costs' +
-          bill([35, 20]) +
-          '</span>',
-      );
-    r.buildings.forEach((b, i) => {
-      if (b.kind > 3) return;
-      const label = crafts[b.kind];
-      const workers = b.kind < 3;
-      const info = workers
-        ? b.workers + '/4 workers · +' + r.output(b) + ' ' + goods[b.kind].toLowerCase() + '/wave'
-        : 'Beds +' + 4 * b.level;
-      const actions =
-        (workers
-          ? button('minus', '−', i, !ok || !b.workers, 'Remove worker from ' + label) +
-            button('plus', '+', i, !ok || !r.available || b.workers >= 4, 'Assign worker to ' + label)
-          : '') +
-        button('improve', b.level >= 3 ? 'Max' : 'Upgrade', i, !ok || b.level >= 3 || !canPay([35, 20])) +
-        spot(b.site, label);
-      html += row(craft(b.kind, b.level), label + ' · Lv ' + b.level, info, '<span class="crew">' + actions + '</span>');
+    const plans = crafts.map((name, i) => {
+      return `<button class="menu-row" data-do="place" data-n="${i}" ${!ok || !canPay(costs[i]) ? 'disabled' : ''}>
+        ${craft(i, i === 4 ? r.tier : 1)}
+        <span class="plan-info"><strong>${name}</strong><small>${tips[i]}</small>${bill(costs[i])}</span>
+        <span class="menu-action">Build</span>
+      </button>`;
     });
-    if (r.buildings.some((b) => b.kind < 3)) {
-      html += row(mark('people'), 'Next harvest', bill(r.income(), true), button('tab', 'Build more', 1));
-    } else
-      html += row(
-        craft(0),
-        'No workshops yet',
-        'Build a farm, quarry or woodcutters to employ settlers.',
-        button('tab', 'Build', 1),
-      );
-  } else if (tab === 3) {
-    html += note(mark('study') + '<span>One study at a time · 3 waves each' + bill([0, 40, 25]) + '</span>');
-    const icons = [craft(0), portrait('gate', 2), craft(2), craft(6), portrait('ship'), portrait('worker')];
-    html += research
-      .map((n, i) => {
-        const done = r.tech.includes(i),
-          active = i === r.study;
-        return row(
-          icons[i],
-          n,
-          benefits[i] + (active ? meter(r.studyLeft, 3) : ''),
-          button(
-            'study',
-            done ? 'Learned' : active ? waves(r.studyLeft) : 'Study',
-            i,
-            !ok || done || r.study >= 0 || !canPay([0, 40, 25]),
-            'Study ' + n,
-          ),
-        );
-      })
-      .join('');
-  } else if (tab === 4) html += harbor(g);
+    html += `<section class="build-book">
+      <div class="fort-side">${portrait('gate')}
+        <strong>Inner gates</strong><small>Upgrade or move a gate.</small>
+        <div role="group" aria-label="Inner gates">${inner.join('')}</div>
+      </div>
+      <div class="fort-side">${portrait('gate', 2)}
+        <strong>Outer wall</strong><small>Each side adds a second gate.</small>
+        <div role="group" aria-label="Outer wall">${outer.join('')}</div>
+      </div>
+      <div class="plans-title"><strong>Buildings</strong>
+        ${button('place', mark('remove') + ' Dismantle <small>50% refund</small>', crafts.length, !ok, 'Dismantle · Recover half the base cost')}
+      </div>
+      <div class="building-plans">${plans.join('')}</div>
+    </section>`;
+  } else {
+    html += settlers();
+    const workplaces = r.buildings.some((b) => b.kind < 3);
+    html += '<section class="people-sites" aria-label="Village buildings">';
+    if (!workplaces) html += row(
+      craft(0), 'No workshops yet', 'Build a farm, quarry or woodcutters’ hut to put settlers to work.', button('tab', 'Build', 1),
+    );
+    if (r.buildings.some((b) => b.kind < 4)) {
+      html += '<div class="work-cost">Upgrade cost ' + bill([35, 20]) + '</div>';
+    }
+    // Group the displayed rows only. Worker and upgrade actions use the original building index.
+    const groups = crafts.map(() => new Array<string>());
+    r.buildings.forEach((b, i) => {
+      if (b.kind > 3 && b.kind !== STOCKHOUSE) return;
+      const label = craftName(b.kind, b.level);
+      const tools = button('locate', mark('pin'), b.site, false, 'Find ' + label + ' on the map') +
+        button('dismantle', mark('remove'), b.site, !ok, 'Dismantle ' + label);
+      if (b.kind === STOCKHOUSE) {
+        groups[b.kind].push(row(craft(b.kind), label, 'Serving ' + r.servedBy(b.site), tools, b.site));
+        return;
+      }
+      const upgrade = button('improve', b.level >= 3 ? 'Max' : mark('upgrade') + ' Upgrade', i,
+        !ok || b.level >= 3 || !canPay([35, 20]), b.level >= 3 ? 'Fully upgraded' :
+          'Upgrade to ' + craftName(b.kind, b.level + 1) + ' · Lv ' + (b.level + 1));
+      let staff = '';
+      let info = '+' + 4 * b.level + ' beds';
+      if (b.kind < 3) {
+        const { destination, percent } = r.delivery(b.site);
+        const to = destination === null ? 'Keep' : 'Stockhouse';
+        const job = b.logging;
+        info = to + ' · ' + percent + '% yield';
+        if (job?.plantedAge !== undefined) {
+          info += '<br>Trees ready in ' + waveCount(r.treeWait(b.site, job.plantedAge));
+        } else if (b.workers) {
+          if (job) info += ' · Cutting ' + (job.elapsed + 1) + '/' + CUT_WAVES;
+          const id = r.supplyFor(g, b);
+          info += '<br>' + amount(b.kind, r.output(b));
+          if (id !== null) info += ' <span class="amount">' + supplyIcon(id) + '+' + b.workers + ' ' + supplies[id].name + '</span>';
+          info += ' per wave';
+        } else {
+          const id = b.kind === 2 ? null : job ? r.supplyFor(g, b) : r.supplyPreview(g, b.site, b.kind);
+          info += id === null ? '<br>No workers assigned' : '<br>Assign a worker for +1 ' + supplies[id].name + ' per wave';
+        }
+        staff = `<div class="work-staff" role="group" aria-label="${label} workers">
+          ${button('minus', '−', i, !ok || !b.workers, 'Remove worker from ' + label)}
+          <span title="Workers assigned">${b.workers}/4</span>
+          ${button('plus', '+', i, !ok || !r.available || b.workers >= 4, 'Assign worker to ' + label)}
+        </div>`;
+      }
+      groups[b.kind].push(row(craft(b.kind, b.level), label + ' <span>Lv ' + b.level + '</span>', info, upgrade + staff + tools, b.site));
+    });
+    groups.forEach((rows, kind) => {
+      if (rows.length) html += `<div class="work-group" role="group" aria-label="${crafts[kind]}">${rows.join('')}</div>`;
+    });
+    html += '</section>';
+    if (workplaces) html += harvest();
+  }
   return html;
 }

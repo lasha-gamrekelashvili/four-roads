@@ -1,38 +1,41 @@
 import { gateCost, gatePlotAt, lanePlots, roadPlots, type GatePlot } from './gate-plots.ts';
-import { landing } from './harbor.ts';
-import { survey, validSite, seed, realmName, ratings, routes, hill, wet } from './world.ts';
-import { setup, settle, reroll, menu, el, saveGame, details, escapeText } from './voyage.ts';
-import { LANES, SITES, TILE, siteAt, centerX, centerZ } from './map.ts';
-import { REACH, champions, costs, crafts, discoveries, goods, ports, research, stages, traits, treasures } from './realm.ts';
+import { realmName, wet } from './world.ts';
+import { dialog, menu, el, saveGame } from './campaign.ts';
+import { LANES, OUTER, SITES, TILE, siteAt, centerX, centerZ } from './map.ts';
+import { TOWERS } from './config.ts';
+import { SQUADS, type Squad } from './infantry.ts';
+import { isBoss } from './invasions.ts';
+import { costs, crafts, goods, stages, STOCKHOUSE, craftName, dismantleRefund, villageKinds } from './realm.ts';
+import { portrait } from './portraits.ts';
 import { councilPage, button } from './ledger.ts';
-import { amount, badges, mark, tabIcons, waves } from './marks.ts';
-import type { Sim } from './sim.ts';
+import { supplies } from './supplies.ts';
+import { amount, badges, mark, tabIcons } from './marks.ts';
+import type { Sim, Tower } from './sim.ts';
 import type { Ui } from './ui.ts';
 import type { View, Pick } from './view.ts';
 
 const price = (i: number) => costs[i][0] + ' timber' + (costs[i][1] ? ' · ' + costs[i][1] + ' stone' : '');
-const tabs = ['Town', 'Build', 'People', 'Study', 'Harbor'];
-const name = escapeText(realmName);
+const refundLabel = (kind: number) => dismantleRefund(kind).map((n, i) => n ? amount(i, n) : '').join(' ');
+const tabs = ['Town', 'Build', 'People'];
+const defenseName = (unit: Tower | Squad) => 'spot' in unit ? TOWERS[unit.type].name : SQUADS[unit.type].name;
+const destinationKind = (unit: Tower | Squad) => 'spot' in unit ? 'site' : 'road';
 export class Council {
   private g: Sim;
   private view: View;
   private ui: Ui;
-  private x = 0;
-  private z = 0;
-  private locked = false;
   private tab = 0;
   private mode = -1;
   private anchor = -1;
   private pending = -1;
   private destination = -1;
-  private hints: HTMLButtonElement[] = [];
+  private peek = -1;
   private pinObstacles: Element[] = [];
-  private dock?: HTMLButtonElement;
   private pin?: HTMLButtonElement;
   private panel = false;
   private last = '';
   private lastSave = 0;
   private phase = '';
+  private outer?: ReturnType<NonNullable<Sim['realm']>['outerPlan']>;
   private gateLane = -1;
   private gateTarget?: GatePlot;
   private first = true;
@@ -40,21 +43,12 @@ export class Council {
     this.g = sim;
     this.view = view;
     this.ui = ui;
-    document.body.classList.add(survey ? 'survey' : 'kingdom');
+    document.body.classList.add('kingdom');
     const root = document.createElement('div');
     root.id = 'realm-ui';
     root.className = 'ui';
     document.body.append(root);
-    root.innerHTML = survey
-      ? `<section id="atlas" class="panel"><small>ISLAND SURVEY &nbsp; / &nbsp; ${escapeText(
-          seed,
-        )}</small><h2>${name}</h2><p>${escapeText(details)}</p><div>${button('menu', 'Back')}${button(
-          'setup',
-          'Settings',
-        )}${button('roll', 'New seed')}</div></section>
-   <section id="claim" class="panel"><small>CHOOSE YOUR KEEP</small><div id="readout"></div><button id="found" class="main" data-do="found">Found kingdom</button></section>
-   <div class="compass-help mouse-guide">Drag to rotate &nbsp; · &nbsp; Right-drag to pan &nbsp; · &nbsp; Scroll to zoom</div><div class="touch-guide survey-help">Drag to turn · Two fingers to pan · Pinch to zoom</div>`
-      : `<section id="purse" class="panel">${badges
+    root.innerHTML = `<section id="purse" class="panel">${badges
           .map(
             (b, i) =>
               '<span role="button" tabindex="0" title="' +
@@ -68,124 +62,87 @@ export class Council {
               '</small></span>',
           )
           .join('')}<button id="city-open" data-do="open" class="main">Kingdom</button></section>
-    <section id="council" class="panel" hidden><header><div><small id="rank"></small><h2>${name}</h2></div>${button(
-      'close',
-      '×',
-    )}</header>
-    <nav>${tabs
-      .map((n, i) => '<button id="tab-' + i + '" data-do="tab" data-n="' + i + '">' + tabIcons[i] + n + '</button>')
-      .join('')}</nav>
-    <div id="ledger"></div><footer><small>Saved between waves</small>${button('menu', 'Save & exit')}</footer></section>
+    <section id="council" class="panel" aria-label="Kingdom" hidden>
+      <header>
+        <svg class="realm-crest" viewBox="0 0 58 72" aria-hidden="true"><use href="#keep-crest"/></svg>
+        <div><h2>${realmName}</h2><small id="rank"></small></div>
+        ${button('close', '×')}
+      </header>
+      <nav aria-label="Kingdom">
+        ${tabs.map((n, i) => `<button id="tab-${i}" data-do="tab" data-n="${i}">${tabIcons[i]}${n}</button>`).join('')}
+      </nav>
+      <div id="ledger"></div>
+      <footer>${button('home', 'Keep', 0, false, 'Center on keep')}<small>Saved between waves</small>${button('menu', 'Save & exit')}</footer>
+    </section>
     <div id="notice" class="panel" hidden></div><div id="field" class="panel" hidden></div>`;
-    if (!survey) {
-      this.pinObstacles = Array.from(
-        document.querySelectorAll('#hud, #controls, #mini, #camera-controls, #purse, #notice, #perks'),
-      );
-      const tag = () => {
-        const b = document.createElement('button');
-        b.className = 'place-tag';
-        b.hidden = true;
-        root.append(b);
-        return b;
-      };
-      ui.placeVillage = (site, kind) => {
-        this.mode = kind;
-        this.anchor = -1;
-        ui.select(null);
-        this.click({ kind: 'site', i: site }, 0, 0, false, true);
-      };
-      ui.gateAction = (i, move) => this.beginGate(i, move);
-      ui.landmark = (site) => this.inspectLandmark(site);
-      ui.expand = (site) => this.act('expand', site);
-      this.hints = sim.realm!.finds.map((site, index) => {
-        const b = tag();
-        b.classList.add('discovery');
-        b.textContent = '?';
-        b.setAttribute('aria-label', 'Inspect landmark ' + (index + 1));
-        b.onclick = () => this.inspectLandmark(site);
-        return b;
+    this.pinObstacles = Array.from(
+      document.querySelectorAll('#stats, #wave, #controls, #mini, #camera-controls, #purse, #notice, #perks'),
+    );
+    ui.placeVillage = (site, kind) => {
+      this.mode = kind;
+      this.anchor = -1;
+      ui.select(null);
+      this.click({ kind: 'site', i: site }, 0, 0, false, true);
+    };
+    ui.gateAction = (i, move) => this.beginGate(i, move);
+    ui.roadGate = plot => this.chooseGate(plot);
+    ui.moveAction = unit => {
+      this.cancel();
+      ui.select(null);
+      ui.hl.move = { unit, target: null, error: '' };
+      this.movePrompt(unit);
+    };
+    this.pin = document.createElement('button');
+    this.pin.className = 'place-tag';
+    this.pin.hidden = true;
+    root.append(this.pin);
+    this.pin.onclick = () => this.show(this.tab, this.destination);
+    el('city-open').setAttribute('aria-controls', 'council');
+    el('purse')
+      .querySelectorAll<HTMLElement>('span[role=button]')
+      .forEach((item, i) => {
+        item.onclick = () => (i === 3 ? this.show(2) : this.ui.showGuide('income'));
+        item.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            item.click();
+          }
+        };
       });
-      this.dock = tag();
-      this.dock.innerHTML = mark('ship') + 'Harbor';
-      this.dock.onclick = () => this.show(4);
-      this.pin = tag();
-      this.pin.onclick = () => this.show(this.tab, this.destination);
-      el('city-open').setAttribute('aria-controls', 'council');
-      el('purse')
-        .querySelectorAll<HTMLElement>('span[role=button]')
-        .forEach((item, i) => {
-          item.onclick = () => (i === 3 ? this.show(2) : this.ui.showGuide('income'));
-          item.onkeydown = (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              e.stopPropagation();
-              item.click();
-            }
-          };
-        });
-    }
+    const ledger = el('ledger');
+    const rowAt = (target: EventTarget | null) => target instanceof Element
+      ? target.closest<HTMLElement>('[data-site]') : null;
+    ledger.onpointermove = (e) => {
+      if (e.pointerType !== 'touch') this.peek = Number(rowAt(e.target)?.dataset.site ?? -1);
+    };
+    ledger.onpointerleave = ledger.onscroll = () => { this.peek = -1; };
+    ledger.addEventListener('focusin', e => { this.peek = Number(rowAt(e.target)?.dataset.site ?? -1); });
+    ledger.addEventListener('focusout', () => { this.peek = -1; });
     root.onclick = (e) => {
       const b = (e.target as Element).closest<HTMLButtonElement>('button[data-do]');
+      const row = rowAt(e.target);
+      if (row && !b) {
+        this.destination = Number(row.dataset.site);
+        this.markBuilding(true);
+        return;
+      }
       if (!b || b.disabled) return;
       this.act(b.dataset.do!, Number(b.dataset.n || 0));
     };
-    if (survey) {
-      if (!validSite(0, 0)) {
-        for (let x = 3; x <= 12; x += 3)
-          if (validSite(x, 0) || validSite(-x, 0)) {
-            this.x = validSite(x, 0) ? x : -x;
-            break;
-          }
-      }
-      this.readout();
-    } else {
-      addEventListener('pagehide', () => saveGame(sim));
-      this.prompt('Tap a road for a gate or grass for towers and village buildings.');
-    }
+    addEventListener('pagehide', () => saveGame(sim));
   }
   private prompt(message: string) {
     const n = el('notice');
     n.hidden = !message;
     n.innerHTML = message + (message ? button('cancel', '×') : '');
   }
-  private readout() {
-    const ok = validSite(this.x, this.z);
-    this.view.marker?.move(this.x, this.z);
-    const stats = ratings(this.x, this.z);
-    const lengths = routes(this.x, this.z).map((p) =>
-      Math.round(p.slice(1).reduce((d, [x, z], i) => d + Math.abs(x - p[i][0]) + Math.abs(z - p[i][1]), 0) / 3),
-    );
-    el('readout').innerHTML = ok
-      ? `<h2>${['Lowland', 'Hillside', 'Summit'][hill(this.x, this.z)]} · ${
-          ['Pine hollow', 'Stone ridge', 'Sunmeadow', 'Harbor hills'][stats.indexOf(Math.max(...stats))]
-        }</h2>
-   <div class="ratings">${[...goods, 'Trade']
-     .map(
-       (l, i) =>
-         '<span>' + (i === 3 ? mark('ship') : badges[i]) + l + '</span><i><b style="width:' + stats[i] * 20 + '%"></b></i>',
-     )
-     .join('')}</div>
-   <p class="road-label">Road length in tiles</p><strong>N ${lengths[0]} &nbsp; E ${lengths[1]} &nbsp; S ${
-     lengths[2]
-   } &nbsp; W ${lengths[3]}</strong>
-   <p>${this.locked ? 'Site pinned. Select another tile to move.' : 'Select a site inside the outline.'}</p>`
-      : '<h2>Choose dry land</h2><p>Stay within the pale boundary so every road has room to reach the keep.</p>';
-    el<HTMLButtonElement>('found').disabled = !ok || !this.locked;
-  }
-  point(px: number, py: number, pin = false) {
-    if (!survey || (this.locked && !pin)) return;
-    const hit = this.view.tile(px, py);
-    if (!hit) return;
-    if (!pin && !validSite(hit.x, hit.z)) return;
-    if (pin) this.locked = validSite(hit.x, hit.z);
-    if (!pin && hit.x === this.x && hit.z === this.z) return;
-    this.x = hit.x;
-    this.z = hit.z;
-    this.readout();
-  }
   private show(tab: number, site = -1) {
+    this.ui.hl.move = undefined;
+    this.outer = undefined;
     this.gateTarget = undefined;
-    this.gateLane = this.pending = this.destination = -1;
+    this.gateLane = this.pending = this.peek = -1;
+    this.destination = tab === 2 ? site : -1;
     this.panel = true;
     if (this.tab !== tab) el('ledger').scrollTop = 0;
     this.tab = tab;
@@ -196,44 +153,98 @@ export class Council {
     el('council').hidden = false;
     el('city-open').setAttribute('aria-expanded', 'true');
     tabs.forEach((_, i) => el('tab-' + i).setAttribute('aria-pressed', String(i === tab)));
-    tabs.forEach((_, i) => el('tab-' + i).classList.toggle('on', i === tab));
-    this.draw();
-    if (site >= 0) {
-      const row = el('ledger')
-        .querySelector('[data-do="locate"][data-n="' + site + '"]')
-        ?.closest('.ledger');
-      row?.classList.add('marked');
-      row?.scrollIntoView({ block: 'nearest' });
+    this.draw(true);
+  }
+  private markBuilding(reveal: boolean) {
+    const ledger = el('ledger');
+    ledger.querySelector('.marked')?.classList.remove('marked');
+    const row = ledger.querySelector('[data-site="' + this.destination + '"]');
+    if (!row) return;
+    row.classList.add('marked');
+    if (!reveal) return;
+    row.scrollIntoView({block: 'nearest'});
+    const {left, top} = el('council').getBoundingClientRect();
+    const {x,z} = SITES[this.destination];
+    const p = this.view.project(x, 1.5, z);
+    if (left < 230) {
+      if (top > 160) {
+        this.view.framePlot(x,z,innerWidth / 2,(top + 90) * .5);
+      }
+      return;
+    }
+    if (p.x < 45 || p.x > left - 55 || p.y < 110 || p.y > innerHeight - 90) {
+      this.view.framePlot(x,z,left / 2,innerHeight / 2);
     }
   }
   private close() {
+    this.peek = this.destination = -1;
     this.panel = false;
     el('council').hidden = true;
     el('city-open').setAttribute('aria-expanded', 'false');
   }
   cancel() {
-    if (!survey) {
-      this.close();
-      this.gateTarget = undefined;
-      this.gateLane = this.mode = this.anchor = this.pending = this.destination = -1;
-      this.prompt('');
+    this.close();
+    this.ui.hl.move = undefined;
+    this.outer = undefined;
+    this.gateTarget = undefined;
+    this.gateLane = this.mode = this.anchor = this.pending = this.destination = -1;
+    this.prompt('');
+  }
+  private movePrompt(unit: Tower | Squad) {
+    const place = 'spot' in unit ? TOWERS[unit.type].place : 'road';
+    const where = { road: 'an open road tile', wall: 'an empty straight wall section',
+      ground: 'open ground', any: 'open ground or an empty wall' }[place];
+    this.prompt(`<span>${defenseName(unit)} · Free move<br>Choose ${where}.</span>`);
+  }
+  private moveError(unit: Tower | Squad, p: Pick | null) {
+    return this.g.moveError(unit, p?.kind === destinationKind(unit) ? p.i : -1);
+  }
+  private placeDefense(unit: Tower | Squad, p: Pick | null, touch: boolean) {
+    const error = this.moveError(unit, p);
+    if (!p || error) {
+      this.pending = -1;
+      this.movePrompt(unit);
+      this.ui.toast(error);
+    } else if (touch) {
+      this.pending = p.i;
+      this.prompt(`<span>${defenseName(unit)} · Level ${unit.level}<br>Move here for free?</span>` + button('confirm', 'Move'));
+    } else {
+      const warning = this.g.moveDefense(unit, p.i);
+      if (warning) { this.ui.toast(warning); return; }
+      this.cancel();
+      saveGame(this.g);
+      this.ui.toast(defenseName(unit) + ' moved');
     }
   }
-  private draw() {
+  private draw(reveal = false) {
     const g = this.g,
       r = g.realm!,
       ok = g.phase === 'build';
     el('council').querySelector('footer small')!.textContent = ok
       ? 'Saved between waves'
       : 'Resume at the start of this wave';
-    el('council').querySelector('footer button')!.textContent = ok ? 'Save & exit' : 'Exit to title';
-    el('rank').textContent = 'TIER ' + r.tier + '  /  ' + stages[r.tier - 1].toUpperCase();
-    el('ledger').innerHTML = councilPage(g, this.tab);
+    el('council').querySelector('footer [data-do=home]')!.innerHTML = portrait('keep', r.tier) + ' Keep';
+    el('council').querySelector('footer [data-do=menu]')!.textContent = ok ? 'Save & exit' : 'Exit to title';
+    el('rank').textContent = 'Tier ' + r.tier + ' · ' + stages[r.tier - 1];
+    const ledger = el('ledger');
+    const expanded = ledger.querySelector('.tower-materials[open]');
+    this.peek = -1;
+    ledger.innerHTML = councilPage(g, this.tab);
+    if (this.tab === 2) this.markBuilding(reveal);
+    const materials = ledger.querySelector<HTMLDetailsElement>('.tower-materials');
+    if (materials) {
+      if (expanded) materials.open = true;
+      // Let Space toggle the focused summary without recentering the camera.
+      materials.onkeydown = (e) => { if (e.key === ' ') e.stopPropagation(); };
+      materials.ontoggle = () => {
+        if (materials.open) materials.scrollIntoView({ block: 'start' });
+      };
+    }
   }
   private beginGate(lane: number, moving = false) {
     this.cancel();
     this.ui.select(null);
-    const built = this.g.realm!.gates[lane];
+    const built = !!this.g.gates[lane];
     if (built && !moving) {
       const gate = this.g.gates[lane];
       this.view.lookAt(gate.x, gate.z);
@@ -248,10 +259,39 @@ export class Council {
     const plots = [...lanePlots[lane].values()];
     const focus = built ? this.g.gates[lane] : plots[Math.floor(plots.length / 2)];
     this.view.lookAt(focus.x, focus.z);
-    this.prompt((moving ? 'Move ' : '') + LANES[lane].name + ' gate · Tap a highlighted tile.');
+    this.prompt((moving ? 'Move ' : '') + LANES[lane].name + ' gate · Choose a spot on the marked road.');
+  }
+  private previewOuter(lane: number) {
+    this.cancel();
+    this.ui.select(null);
+    const r = this.g.realm!;
+    const plan = r.outerPlan(this.g, lane);
+    if (plan.complete) {
+      this.beginGate(this.g.gates.indexOf(this.g.outerGate(lane)!));
+      return;
+    }
+    this.outer = plan;
+    this.view.frameWall(plan.plot);
+    const bill = plan.cost.map((n, i) => amount(i, n, r.stock[i] < n)).join(' ');
+    this.prompt('<span><b>' + LANES[lane].name + ' outer wall</b> · ' + bill + '<br>' +
+      (plan.error || (this.g.outerGate(lane) ? 'Fill the gaps' : 'Includes a second gate')) +
+      '</span>' + button('confirm-wall', 'Build', lane, !!plan.error));
   }
   private chooseGate(plot: GatePlot) {
+    if (this.g.squadAt(plot.index)) {
+      this.ui.toast('A squad holds this tile. Choose another.');
+      return;
+    }
     const r = this.g.realm!;
+    const outer = this.g.outerGate(plot.lane);
+    if (outer && plot.d === outer.d) {
+      this.beginGate(this.g.gates.indexOf(outer));
+      return;
+    }
+    if (outer && plot.d < outer.d + 2 * TILE) {
+      this.ui.toast('Keep two tiles between the gates.');
+      return;
+    }
     const moving = r.gates[plot.lane];
     if (moving && this.g.gates[plot.lane].d === plot.d) {
       this.beginGate(plot.lane);
@@ -276,6 +316,30 @@ export class Council {
         button('confirm-gate', moving ? 'Move gate' : 'Build gate', 0, short),
     );
   }
+  private confirmDismantle(site: number) {
+    const g = this.g, r = g.realm!, b = r.at(site);
+    if (!b || !villageKinds.includes(b.kind)) return;
+    const label = craftName(b.kind, b.level);
+    const panel = dialog(`<form method="dialog" class="dismantle">
+      <header><h2 id="dismantle-title">Dismantle ${label}?</h2></header>
+      <div>${portrait('craft', b.level, b.kind)}
+        <div><strong>${label} · Lv ${b.level}</strong>
+          <p>Recover ${refundLabel(b.kind)}</p>
+        </div>
+      </div>
+      <footer><button value="cancel" autofocus>Cancel</button><button value="dismantle">${mark('remove')} Dismantle</button></footer>
+    </form>`);
+    panel.setAttribute('aria-labelledby', 'dismantle-title');
+    panel.onclose = () => {
+      if (panel.returnValue !== 'dismantle' || g.phase !== 'build' || r.at(site) !== b) return;
+      const warning = r.remove(g, site);
+      if (warning) { this.ui.toast(warning); return; }
+      if (this.destination === site) this.destination = -1;
+      this.draw();
+      saveGame(g);
+      this.ui.toast(label + ' dismantled');
+    };
+  }
   private act(a: string, i: number) {
     const g = this.g,
       r = g.realm!;
@@ -287,25 +351,13 @@ export class Council {
       menu();
       return;
     }
-    if (a === 'setup') {
-      setup();
-      return;
-    }
-    if (a === 'roll') {
-      reroll();
-      return;
-    }
-    if (a === 'found') {
-      if (this.locked && validSite(this.x, this.z)) settle(this.x, this.z);
-      return;
-    }
     if (a === 'open') {
       if (this.panel) this.close();
       else this.show(0);
       return;
     }
     if (a === 'tab') {
-      this.show(i);
+      this.show(i, this.destination);
       return;
     }
     if (a === 'close' || a === 'cancel') {
@@ -314,6 +366,11 @@ export class Council {
     }
     if (a === 'guide') {
       this.ui.showGuide('income');
+      return;
+    }
+    if (a === 'find-supply') {
+      this.cancel();
+      this.ui.findSupply(i);
       return;
     }
     if (a === 'home') {
@@ -326,14 +383,21 @@ export class Council {
       this.view.lookAt(s.x, s.z);
       this.close();
       this.destination = i;
-      this.pin!.innerHTML = mark('pin') + crafts[r.at(i)!.kind];
+      const target = r.at(i)!;
+      this.pin!.innerHTML = mark('pin') + craftName(target.kind, target.level);
       this.prompt(button('tab', mark('right') + ' Back to ' + tabs[this.tab], this.tab));
       return;
     }
-    if (a === 'port') {
-      this.view.lookAt(landing.x, landing.z, true);
-      this.close();
-      this.prompt('');
+    if (a === 'outer') {
+      this.previewOuter(i);
+      return;
+    }
+    if (a === 'confirm-wall' && this.outer?.plot.lane === i) {
+      const error = r.buildOuter(g, i);
+      if (error) { this.ui.toast(error); return; }
+      this.cancel();
+      saveGame(g);
+      this.ui.toast(LANES[i].name + ' outer wall built');
       return;
     }
     if (a === 'gate') {
@@ -342,25 +406,21 @@ export class Council {
     }
     if (a === 'frost' && g.phase === 'wave' && r.charges && g.enemies.length) {
       r.charges--;
-      for (const e of g.enemies) e.freeze = Math.max(e.freeze, e.type === 'boss' ? 1.5 : 3.5);
+      for (const e of g.enemies) e.freeze = Math.max(e.freeze, isBoss(e.type) ? 1.5 : 3.5);
       this.last = '';
       return;
     }
     if (g.phase !== 'build') return;
-    if (a === 'expand') {
-      const site = r.nextPlot(g, i);
-      if (site < 0) {
-        this.ui.toast('No free plots in reach');
-        return;
-      }
-      this.cancel();
-      const s = SITES[site];
-      this.view.lookAt(s.x, s.z);
-      this.ui.select({ kind: 'site', i: site });
-      this.ui.villageMenu = true;
+    if (a === 'dismantle') {
+      this.confirmDismantle(i);
       return;
     }
     if (a === 'confirm' && this.pending >= 0) {
+      const move = this.ui.hl.move;
+      if (move) {
+        this.placeDefense(move.unit, { kind: destinationKind(move.unit), i: this.pending }, false);
+        return;
+      }
       this.click({ kind: 'site', i: this.pending }, 0, 0, false, true);
       return;
     }
@@ -384,15 +444,6 @@ export class Council {
       r.population++;
       this.ui.toast('Settler hired · Assign work in People');
     }
-    if (a === 'study' && r.study < 0 && !r.tech.includes(i) && r.pay(0, 40, 25)) {
-      r.study = i;
-      r.studyLeft = 3;
-      this.ui.toast(research[i] + ' started · 3 waves');
-    }
-    if (a === 'sail' && r.dispatch(g, i)) {
-      this.ui.toast(ports[i].name + ' · ' + ports[i].reward + ' in ' + waves(r.tripLeft));
-      el('ledger').scrollTop = 0;
-    }
     if (a === 'place') {
       this.close();
       this.mode = i;
@@ -407,12 +458,39 @@ export class Council {
       return;
     }
     const b = r.buildings[i];
+    const selectBuilding = a === 'minus' || a === 'plus' || a === 'improve';
+    const reveal = selectBuilding && this.destination !== b.site;
+    if (selectBuilding) this.destination = b.site;
     if (a === 'minus' && b.workers) b.workers--;
-    if (a === 'plus' && b.workers < 4 && r.available) b.workers++;
-    if (a === 'improve' && b.level < 3 && r.pay(35, 20)) b.level++;
+    if (a === 'plus' && b.kind < 3 && b.workers < 4 && r.available) b.workers++;
+    if (a === 'plus' && b.kind === 0) r.assignTrees(g);
+    if (a === 'improve' && b.kind < 4 && b.level < 3 && r.pay(35, 20)) {
+      b.level++;
+      this.view.upgradeVillage(b.site, b.level);
+      const gain = b.kind === 3 ? 4 * b.level + ' beds'
+        : b.logging?.plantedAge !== undefined ? 'Waiting for trees'
+        : r.output({ ...b, workers: 1 }) + ' ' + goods[b.kind].toLowerCase() + '/worker each wave';
+      this.ui.toast(craftName(b.kind, b.level) + ' · Level ' + b.level + ' · ' + gain);
+    }
     r.revision++;
-    this.draw();
+    this.draw(reveal);
     saveGame(g);
+  }
+  private deliveryHint(site: number) {
+    const r = this.g.realm!;
+    if (this.mode === STOCKHOUSE) return ' · ' + r.stockhouseBenefit(site);
+    if (this.mode >= 3) return '';
+    const pines = this.mode === 0 ? r.pineHint(this.g, site) : null;
+    if (pines?.count === 0) return ' · ' + pines.label;
+    const { percent, destination } = r.delivery(site);
+    const output = r.output({ kind: this.mode, site, level: 1, workers: 1 });
+    const id = r.supplyPreview(this.g, site, this.mode);
+    const extra = id === null ? '' : ' +1 ' + supplies[id].name;
+    const yieldText = r.available
+      ? '+' + output + ' ' + goods[this.mode].toLowerCase() + extra + '/wave'
+      : 'No idle workers' + (extra ? ' ·' + extra + '/wave if staffed' : '');
+    return (pines ? ' · ' + pines.label : '') + ' · ' + yieldText + ' · ' +
+      (destination === null ? 'Keep' : 'Stockhouse') + ' ' + percent + '%';
   }
   private footprint(id: number) {
     const sites = [id];
@@ -434,13 +512,28 @@ export class Council {
       v = this.view;
     v.construction = null;
     v.gatePlan = null;
-    v.showReach = !!r && this.g.phase === 'build' && (this.ui.villageMenu || (this.mode >= 0 && this.mode < 4));
+    const chosen = this.peek >= 0 ? this.peek : this.destination;
+    v.inspectedSite = chosen >= 0 && r?.at(chosen) && !this.ui.hl.selected ? chosen : null;
+    v.showStreetPreview = !!r && this.g.phase === 'build' && (this.ui.villageMenu || villageKinds.includes(this.mode));
     if (!r || this.g.phase !== 'build') return;
+    const move = this.ui.hl.move;
+    if (move) {
+      move.target = this.pending < 0 ? p : { kind: destinationKind(move.unit), i: this.pending };
+      move.error = this.moveError(move.unit, move.target);
+      return;
+    }
+    if (this.outer) {
+      const {plot, missing, blocked} = this.outer;
+      v.gatePlan = {lane: plot.lane, plot: this.g.outerGate(plot.lane) ? undefined : plot,
+        compact: false, wall: { missing, blocked }};
+      return;
+    }
     if (this.gateLane >= 0) {
       const hover = p?.kind === 'road' ? roadPlots[p.i] : undefined;
       const onGate = r.gates[this.gateLane] && this.g.gates[this.gateLane].d === hover?.d;
-      const plot = this.gateTarget ?? (hover?.lane === this.gateLane && !onGate ? hover : undefined);
-      v.gatePlan = { lane: this.gateLane, plot, compact: !!plot && !r.gateWings(this.g, plot).length };
+      const maxOffset = this.g.outerGate(this.gateLane) ? OUTER - 2 * TILE : Infinity;
+      const plot = this.gateTarget ?? (hover?.lane === this.gateLane && !onGate && hover.offset <= maxOffset ? hover : undefined);
+      v.gatePlan = { lane: this.gateLane, plot, maxOffset, compact: !!plot && !r.gateWings(this.g, plot).length };
       return;
     }
     if (this.mode < 0) return;
@@ -454,17 +547,16 @@ export class Council {
       v.construction = {
         sites: [p.i],
         ok: false,
-        label: b && b.kind < 7 ? 'Remove ' + crafts[b.kind] : 'Select a structure',
+        label: b && b.kind < 7 ? 'Remove ' + craftName(b.kind, b.level) : 'Select a structure',
       };
       return;
     }
     const { sites, error } = this.footprint(p.i),
       cost = costs[this.mode];
-    const boost = r.yieldBonus(p.i, this.mode),
-      find = this.mode < 4 ? r.discoveryAt(p.i) : -1;
-    const bonus = find >= 0 ? ' · ' + treasures[find] : boost ? ' · +' + boost * 100 + '% yield' : '';
+    const bonus = error ? '' : this.deliveryHint(p.i);
     v.construction = {
       sites,
+      craft: villageKinds.includes(this.mode) ? this.mode : undefined,
       ok: !error,
       label:
         error ||
@@ -474,15 +566,20 @@ export class Council {
     };
   }
   click(p: Pick | null, px: number, py: number, touch = false, confirmed = false) {
-    if (survey) {
-      this.point(px, py, true);
-      return true;
-    }
     const g = this.g,
       r = g.realm!;
+    if (this.ui.hl.move) {
+      this.placeDefense(this.ui.hl.move.unit, p, touch);
+      return true;
+    }
     if (this.panel) this.close();
+    if (this.outer) {
+      this.cancel();
+      return true;
+    }
+    if (this.destination >= 0) this.prompt('');
     this.destination = -1;
-    if (this.gateLane >= 0 || (this.mode < 0 && p?.kind === 'road')) {
+    if (this.gateLane >= 0) {
       if (g.phase !== 'build') {
         this.ui.select(null);
         return true;
@@ -490,7 +587,7 @@ export class Council {
       const plot = p?.kind === 'road' ? roadPlots[p.i] : undefined;
       if (this.gateLane >= 0 && p?.kind === 'gate' && p.i === this.gateLane) this.beginGate(p.i);
       else if (!plot || (this.gateLane >= 0 && this.gateLane !== plot.lane)) {
-        this.ui.toast('Tap a highlighted tile on the ' + LANES[this.gateLane].name + ' road.');
+        this.ui.toast('Choose a spot on the ' + LANES[this.gateLane].name + ' road.');
       } else this.chooseGate(plot);
       return true;
     }
@@ -513,8 +610,8 @@ export class Council {
         const b = r.at(p.i);
         if (!confirmed && b && b.kind < 7 && !g.towerAt(p.i)) {
           this.pending = p.i;
-          const refund = costs[b.kind].map((n, i) => (n > 1 ? amount(i, Math.floor(n / 2)) : '')).join(' ');
-          this.prompt('<span>' + crafts[b.kind] + ' · Recover ' + refund + '</span>' + button('confirm', 'Remove'));
+          const refund = refundLabel(b.kind);
+          this.prompt('<span>' + craftName(b.kind, b.level) + ' · Recover ' + refund + '</span>' + button('confirm', 'Remove'));
           return true;
         }
         const warning = r.remove(g, p.i);
@@ -539,26 +636,16 @@ export class Council {
       if (!confirmed && (touch || innerWidth <= 600 || innerHeight <= 550)) {
         this.pending = p.i;
         const bill = costs[this.mode].map((n, i) => (n ? amount(i, n * sites.length) : '')).join(' ');
-        const yieldText =
-          this.mode < 3
-            ? r.available
-              ? ' · +' +
-                r.output({ kind: this.mode, site: p.i, workers: 1, level: 1 }) +
-                ' ' +
-                goods[this.mode].toLowerCase() +
-                '/wave'
-              : ' · No idle workers'
-            : '';
+        const yieldText = this.deliveryHint(p.i);
         this.prompt('<span>' + crafts[this.mode] + ' · ' + bill + yieldText + '</span>' + button('confirm', 'Build'));
         return true;
       }
-      const find = this.mode < 4 ? r.discoveryAt(p.i) : -1;
       const msg = r.build(g, this.mode, sites);
       if (msg) {
         this.ui.toast(msg);
         return true;
       }
-      this.ui.toast(find >= 0 ? discoveries[find] + ' restored · ' + treasures[find] : crafts[this.mode] + ' built');
+      this.ui.toast(crafts[this.mode] + ' built');
       this.cancel();
       saveGame(g);
       return true;
@@ -570,15 +657,11 @@ export class Council {
         this.ui.toast('Choose dry ground');
         return true;
       }
-      if (r.finds.includes(p.i)) {
-        this.inspectLandmark(p.i);
-        return true;
-      }
       if (b && b.kind !== 4) {
         if (b.kind === 7) {
           const gate = g.gates.findIndex((v) => r.gates[v.lane] && !v.compact && gatePlotAt(v.x, v.z)?.wings.includes(p.i));
           if (gate >= 0) this.ui.select({ kind: 'gate', i: gate });
-        } else this.show(b.kind >= 5 ? 1 : 2, p.i);
+        } else this.show(2, p.i);
         return true;
       }
     }
@@ -592,60 +675,20 @@ export class Council {
     this.prompt('');
     return false;
   }
-  private inspectLandmark(site: number) {
-    const r = this.g.realm!,
-      i = r.finds.indexOf(site);
-    const s = SITES[site];
-    this.cancel();
-    this.ui.select(null);
-    this.view.lookAt(s.x, s.z);
-    const done = r.scouted.includes(site);
-    const info = done
-      ? discoveries[i] + ' restored · ' + treasures[i]
-      : (r.reach(site) <= REACH ? discoveries[i] + ' · ' + treasures[i] : 'Unexplored landmark') +
-        '<br>Build a home or workshop within 2 tiles.';
-    this.prompt(
-      '<span>' + info + '</span>' + (!done && this.g.phase === 'build' ? button('expand', 'Next plot', site) : ''),
-    );
-  }
   private updatePins() {
-    const available = !this.panel && this.mode < 0 && this.gateLane < 0 && !this.ui.hl.selected && this.g.phase === 'build';
-    const covered = available
-      ? this.pinObstacles.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
-      : [];
-    const place = (b: HTMLButtonElement, x: number, y: number, z: number) => {
-      const p = this.view.project(x, y, z);
-      const w = b.classList.contains('revealed') ? 76 : b.classList.contains('discovery') ? 20 : 48;
-      const hidden =
-        p.x < w ||
-        p.x > innerWidth - w ||
-        p.y < 42 ||
-        p.y > innerHeight - 25 ||
-        covered.some((r) => p.x + w > r.left && p.x - w < r.right && p.y + 11 > r.top && p.y - 38 < r.bottom);
-      if (b.hidden !== hidden) b.hidden = hidden;
-      if (!b.hidden) b.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
-    };
-    this.hints.forEach((b, i) => {
-      const r = this.g.realm!,
-        site = r.finds[i],
-        s = SITES[site];
-      if (available && !r.scouted.includes(site)) {
-        const nearby = r.reach(site) <= REACH;
-        const title = nearby ? discoveries[i] : '?';
-        if (b.textContent !== title) {
-          b.textContent = title;
-          b.classList.toggle('revealed', nearby);
-          b.setAttribute('aria-label', 'Inspect ' + (nearby ? title : 'landmark ' + (i + 1)));
-        }
-        place(b, s.x, 3.8, s.z);
-      } else if (!b.hidden) b.hidden = true;
-    });
-    if (available) place(this.dock!, landing.x, -1.4, landing.z);
-    else if (!this.dock!.hidden) this.dock!.hidden = true;
-    if (available && this.destination >= 0) {
-      const s = SITES[this.destination];
-      place(this.pin!, s.x, 4, s.z);
-    } else if (!this.pin!.hidden) this.pin!.hidden = true;
+    const pin = this.pin!;
+    if (this.destination < 0 || this.panel || this.ui.hl.selected || this.g.phase !== 'build') {
+      pin.hidden = true;
+      return;
+    }
+    const s = SITES[this.destination];
+    const { x, y } = this.view.project(s.x, 4, s.z);
+    pin.hidden = x < 48 || x > innerWidth - 48 || y < 42 || y > innerHeight - 25 ||
+      this.pinObstacles.some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width && r.height && x + 48 > r.left && x - 48 < r.right && y + 11 > r.top && y - 38 < r.bottom;
+      });
+    if (!pin.hidden) pin.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
   }
   update(now: number) {
     const g = this.g,
@@ -653,10 +696,7 @@ export class Council {
     if (!r) return;
     this.updatePins();
     if (this.phase !== g.phase) {
-      const news = escapeText(r.story).replace(
-        /Harvest \+(\d+) \/ (\d+) \/ (\d+)/,
-        (_, w, s, f) => 'Harvest ' + [w, s, f].map((n, i) => amount(i, Number(n))).join(' '),
-      );
+      const news = 'Harvest ' + r.lastHarvest.map((n, i) => amount(i, n)).join(' ');
       this.phase = g.phase;
       saveGame(g);
       this.cancel();
@@ -664,7 +704,7 @@ export class Council {
         if (g.phase === 'build')
           this.prompt(
             g.wave === 1
-              ? 'Tap a road for a gate or grass for towers and village buildings.'
+              ? 'Defend the ' + LANES[g.plan.lanes[0]].name + ' gate. Tap a wall for towers or a road for infantry.'
               : '<span>Wave ' + g.wave + ' · ' + news + '</span>',
           );
         this.first = false;
@@ -676,18 +716,17 @@ export class Council {
       saveGame(g);
     }
     const values = [...r.stock, r.population + '/' + r.beds];
-    const key = values.join() + g.phase + r.charges + String(!!g.enemies.length) + r.event + r.tripLeft;
+    const key = values.join() + g.phase + r.charges + String(!!g.enemies.length) + r.event;
     if (key === this.last) return;
     this.last = key;
     values.forEach((v, i) => (el('stock' + i).textContent = String(v)));
-    el('city-open').innerHTML = mark('town') + (r.event >= 0 ? 'Kingdom !' : 'Kingdom');
-    this.dock!.innerHTML = mark('ship') + 'Harbor' + (r.trip >= 0 ? ' · ' + waves(r.tripLeft) : '');
+    el('city-open').innerHTML = mark('town') + 'Kingdom' + (r.event >= 0 ? '<b class="alert" aria-label="Visitor">!</b>' : '');
     const field = el('field');
     field.hidden = g.phase !== 'wave';
-    const boss = champions[g.wave / 10 - 1];
+    const boss = g.champion;
     if (!field.hidden)
       field.innerHTML =
-        (boss ? '<strong>' + boss + ' · ' + traits[g.wave / 10 - 1] + '</strong>' : '') +
+        (boss ? '<strong>' + boss + '</strong>' : '') +
         button('frost', mark('frost') + ' Freeze all · ' + r.charges, 0, !r.charges || !g.enemies.length);
   }
 }
